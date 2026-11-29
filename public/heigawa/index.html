@@ -22,8 +22,8 @@
     #fullscreen { position: fixed; right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 42px); z-index: 30; width: 44px; height: 44px; border: 0; border-radius: 5px; background: #142022dc; color: #fff; cursor: pointer; }
 
     /* 起動時のカード（TITLE）とエラー表示（ERROR） */
-    #onboarding { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #0f1417e6; padding: 16px; box-sizing: border-box; }
-    #onboarding.hidden { display: none; }
+    #onboarding { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #0f1417e6; padding: 16px; box-sizing: border-box; opacity: 1; transition: opacity .3s ease; }
+    #onboarding.hidden { opacity: 0; pointer-events: none; }
     .card { max-width: 440px; width: 100%; max-height: calc(100% - 32px); overflow: auto; background: #142022; border: 1px solid #ffffff33; border-radius: 12px; padding: 20px; box-sizing: border-box; box-shadow: 0 8px 30px #0009; }
     .card h1, .card h2 { margin: 0 0 12px; font-size: 19px; }
     .card p { margin: 0 0 12px; line-height: 1.7; }
@@ -44,13 +44,17 @@
     #overflow-alert strong::before { content: "⚠ "; }
 
     /* 導入演出の字幕（INTRO） */
-    #intro { display: none; position: fixed; z-index: 12; left: 50%; transform: translateX(-50%); bottom: max(16px, env(safe-area-inset-bottom)); width: min(560px, calc(100% - 24px)); box-sizing: border-box; padding: 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
+    #intro { display: block; position: fixed; z-index: 12; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); width: min(560px, calc(100% - 24px)); box-sizing: border-box; padding: 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
+             opacity: 0; transform: translateX(-50%) translateY(12px); pointer-events: none; transition: opacity .3s ease, transform .3s ease; }
+    #intro.visible { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
     #intro p { margin: 0 0 8px; line-height: 1.6; }
     #intro .note { font-size: 14px; color: var(--muted); }
 
     /* 操作群：縦持ちは下部シート、横持ちは右サイドパネル（仕様書 2.2） */
-    #panel { display: none; position: fixed; z-index: 12; box-sizing: border-box; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); overflow: auto;
-             left: 0; right: 0; bottom: 0; max-height: 48%; border-radius: 12px 12px 0 0; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+    #panel { display: block; position: fixed; z-index: 12; box-sizing: border-box; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); overflow: auto;
+             left: 0; right: 0; bottom: 0; max-height: 48%; border-radius: 12px 12px 0 0; padding-bottom: max(12px, env(safe-area-inset-bottom));
+             opacity: 0; transform: translateY(16px); pointer-events: none; transition: opacity .3s ease, transform .3s ease; }
+    #panel.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
     @media (orientation: landscape) and (min-width: 700px) {
       #panel { left: auto; top: calc(max(10px, env(safe-area-inset-top)) + 96px); right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); width: 330px; max-height: none; border-radius: 12px; }
     }
@@ -69,14 +73,18 @@
     #overflow-warning { display: none; margin-bottom: 8px; padding: 6px 8px; border-radius: 5px; background: var(--warn); font-size: 14px; line-height: 1.5; }
     #overflow-warning.shown { display: block; }
     #overflow-warning::before { content: "⚠ "; }
+    #gate-control { margin: 10px 0; }
     #sim-disclaimer { margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
     .actions { display: flex; gap: 8px; }
     .actions .btn { flex: 1; }
     #btn-summary.emphasis { background: var(--accent); color: #000; font-weight: 700; }
 
     /* まとめ（SUMMARY） */
-    #summary { display: none; position: fixed; inset: 0; z-index: 15; place-items: center; background: #0f1417d0; padding: 16px; box-sizing: border-box; }
-    #summary.shown { display: grid; }
+    #summary { display: grid; position: fixed; inset: 0; z-index: 15; place-items: center; background: #0f1417d0; padding: 16px; box-sizing: border-box;
+               opacity: 0; pointer-events: none; transition: opacity .3s ease; }
+    #summary.shown { opacity: 1; pointer-events: auto; }
+    #summary .card { transform: scale(.97); transition: transform .3s ease; }
+    #summary.shown .card { transform: scale(1); }
     #summary .lead { font-size: 18px; font-weight: 600; }
     #summary a { color: #8fd0ff; }
     #summary ul { margin: 0 0 12px; padding-left: 1.2em; line-height: 1.8; }
@@ -92,6 +100,8 @@
     <div id="unity-warning" role="alert"></div>
   </main>
   <button id="fullscreen" type="button" aria-label="全画面表示" hidden>⛶</button>
+  <!-- 環境音（自作・CC0。出典は docs/ATTRIBUTION.md）。自動再生の制約があるため、「はじめる」のタップ内で再生を始める -->
+  <audio id="ambient-audio" src="audio/heigawa-ambient.wav" loop preload="auto"></audio>
 
   <!-- 常時表示の注意（閉じられない。仕様書 1.6・2.3） -->
   <div id="banners" hidden>
@@ -106,7 +116,7 @@
     <p id="intro-caption">水門は自動で閉まります。閉めに行かない・近づかない。</p>
     <p class="note" id="intro-time">演出は短縮しています／実際の閉鎖所要時間：確認中</p>
     <p class="note">表示している閉伊川水門は、完成後の想定の姿です（岩手県の公表資料の設計値に基づく）。</p>
-    <button id="btn-next" class="btn" type="button" disabled>水門が閉まるまでお待ちください</button>
+    <button id="btn-next" class="btn" type="button">スキップする</button>
   </section>
 
   <!-- 操作群（FREE・SECTION） -->
@@ -124,9 +134,12 @@
       <dl>
         <dt>海側の水位</dt><dd id="m-sea">—</dd>
         <dt>川側の水位</dt><dd id="m-river">—</dd>
-        <dt>浸水面積（表示範囲内）</dt><dd id="m-area">—</dd>
+        <dt>浸水面積（堤内）</dt><dd id="m-area">—</dd>
         <dt>水門</dt><dd id="m-gate">—</dd>
       </dl>
+    </div>
+    <div id="gate-control" hidden>
+      <button id="btn-gate-toggle" class="btn sub" type="button">水門を閉める</button>
     </div>
     <div class="actions">
       <button id="btn-section" class="btn sub" type="button">断面を見る</button>
@@ -170,7 +183,7 @@
 
     // ビルドし直さずに差し替える値（仕様書 2.5）
     window.HG_CONFIG = {
-      showGateToggle: false,
+      showGateToggle: true,
       retrieved: '2026-10-02',
       officialLinks: [
         { label: '岩手県「最大クラスの津波浸水想定」', url: 'https://www.pref.iwate.jp/kendozukuri/kasensabou/kaigan/1038410/1053312/index.html' },
@@ -225,15 +238,16 @@
     function showScene() {
       const inSim = scene === 'free';
       $('banners').hidden = !inSim;
-      $('panel').style.display = inSim ? 'block' : 'none';
-      $('intro').style.display = scene === 'intro' ? 'block' : 'none';
+      $('panel').classList.toggle('visible', inSim);
+      $('gate-control').hidden = !(inSim && HG_CONFIG.showGateToggle);
+      $('intro').classList.toggle('visible', scene === 'intro');
       $('summary').classList.toggle('shown', scene === 'summary');
       $('btn-section').hidden = view !== '3d';
       $('btn-back-3d').hidden = view === '3d';
       $('overflow-alert').classList.toggle('shown', inSim && overflowOn);
       onboarding.classList.toggle('hidden', scene !== 'title');
       if (scene === 'title') enableStart();
-      for (const id of ['btn-section', 'btn-back-3d', 'btn-summary', 'btn-replay']) $(id).disabled = false;
+      for (const id of ['btn-next', 'btn-section', 'btn-back-3d', 'btn-summary', 'btn-replay']) $(id).disabled = false;
     }
     // 遷移ボタンは、応答の state が来るまで押せなくする（二重送信の防止。仕様書 2.3）
     function transition(button, method, value) {
@@ -299,7 +313,6 @@
           if (msg.phase === 'closing') $('intro-caption').textContent = '水門が閉まっています。閉めに行かない・近づかない。';
           if (msg.phase === 'closed') {
             $('intro-caption').textContent = '水門が閉まりました。海側の水位を変えて、まちの様子を確かめましょう。';
-            $('btn-next').disabled = false;
             $('btn-next').textContent = '水位を変えてみる';
           }
           break;
@@ -309,6 +322,8 @@
           $('m-area').textContent = msg.floodAreaM2 >= 10000 ? `約 ${(msg.floodAreaM2 / 10000).toFixed(1)} ha` : `${Math.round(msg.floodAreaM2).toLocaleString()} m²`;
           $('m-gate').textContent = GATE_LABEL[msg.gate] || msg.gate;
           $('overflow-warning').classList.toggle('shown', msg.overflow);
+          gateOpenState = msg.gate !== 'closed';
+          updateGateToggle();
           break;
         case 'overflow':
           overflowOn = msg.on;
@@ -332,6 +347,7 @@
     startButton.onclick = () => {
       onboarding.classList.add('hidden');
       canvas.focus();
+      $('ambient-audio').play().catch(() => {});   // ユーザー操作の中で始める（自動再生の制約。仕様書 2.2）
       transition(startButton, 'StartExperience');
     };
     $('btn-next').onclick = () => transition($('btn-next'), 'SkipIntro');
@@ -340,16 +356,31 @@
     $('btn-summary').onclick = () => transition($('btn-summary'), 'GoSummary');
     $('btn-replay').onclick = () => {
       $('btn-summary').classList.remove('emphasis');
-      $('btn-next').disabled = true;
-      $('btn-next').textContent = '水門が閉まるまでお待ちください';
+      $('btn-next').textContent = 'スキップする';
       $('intro-caption').textContent = '水門は自動で閉まります。閉めに行かない・近づかない。';
       transition($('btn-replay'), 'ResetGame');
+    };
+
+    // ---- 水門の手動開閉（FREEのあいだだけ。showGateToggleで表示を切る） ----
+    let gateOpenState = true;
+    function updateGateToggle() {
+      $('btn-gate-toggle').textContent = gateOpenState ? '水門を閉める' : '水門を開ける';
+    }
+    $('btn-gate-toggle').onclick = () => {
+      gateOpenState = !gateOpenState;
+      send('SetGateOpen', JSON.stringify({ open: gateOpenState ? 1 : 0 }));
+      updateGateToggle();
     };
     $('official-links').innerHTML = HG_CONFIG.officialLinks.map(l => `<li><a href="${l.url}" target="_blank" rel="noopener">${l.label}</a></li>`).join('');
     for (const e of document.querySelectorAll('.retrieved')) e.textContent = HG_CONFIG.retrieved;
 
-    // タブが隠れたら止める（仕様書 2.2）
-    document.addEventListener('visibilitychange', () => send('SetPaused', JSON.stringify({ paused: document.hidden })));
+    // タブが隠れたら止める（仕様書 2.2）。環境音も同じタイミングで止め、戻ったら再開する
+    document.addEventListener('visibilitychange', () => {
+      send('SetPaused', JSON.stringify({ paused: document.hidden }));
+      const audio = $('ambient-audio');
+      if (document.hidden) audio.pause();
+      else if (scene !== 'title' && scene !== 'error') audio.play().catch(() => {});
+    });
 
     // 全画面：使えるブラウザだけボタンを出す（iPhone Safari は要素の全画面に対応しない）
     const fullscreenButton = $('fullscreen');
