@@ -61,9 +61,9 @@ const experiences = [
 const experiencesLoop = [...experiences, ...experiences];
 
 const steps = [
-  { title: 'カメラ・位置情報・モーションセンサーを許可する', description: '開始時にブラウザが確認を求めます。すべて許可してください。' },
-  { title: '体験したい機能を選ぶ', description: '下の「体験メニュー」から選びます。' },
-  { title: 'スマートフォンをかざす', description: '屋外の見通しの良い場所で、画面越しに水門が重なって表示されます。' },
+  { title: '体験を選ぶ', description: '平面AR・水門3D・流木捕捉工・点群3D空間から選べます。準備中の体験はまだ利用できません。' },
+  { title: '端末に合わせて体験する', description: '平面ARは明るい机や床で利用します。カメラはARを選んだときだけ許可してください。対応していない端末では3Dビューアを利用できます。' },
+  { title: '水害対策のしくみを学ぶ', description: '水門の動き、浸水の変化、流木を受け止める仕組み、現地の空間をそれぞれの体験で確認できます。' },
 ];
 ---
 
@@ -104,7 +104,7 @@ const steps = [
         </svg>
         <p class="lead">
           岩手県宮古市では、水害から暮らしを守るために、水門の整備や流木をせき止める仕組みづくりが進められています。
-          現地に行かなくても、AR・3Dスキャン・映像でその取り組みに触れながら、防災をデジタルで学べるプロジェクトです。
+          水門の平面AR、3Dシミュレーション、点群スキャンを通して、防災の仕組みを学べるプロジェクトです。
         </p>
         <a class="btn-primary" href="#menu">体験メニューを見る</a>
       </div>
@@ -144,7 +144,7 @@ const steps = [
                     <h3>{item.title}</h3>
                     <p>{item.description}</p>
                   </div>
-                  <span class="badge">近日公開</span>
+                  <span class="badge">準備中</span>
                 </div>
               );
             })
@@ -155,7 +155,7 @@ const steps = [
 
     <section id="map" class="map-section reveal">
       <h2>水門地点マップ</h2>
-      <p class="section-note">現地AR・平面ARの対象地点です。</p>
+      <p class="section-note">水門の所在地を示しています。平面ARは現地以外の机や床でも体験できます。</p>
       <div id="locations-map"></div>
     </section>
 
