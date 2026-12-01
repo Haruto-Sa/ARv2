@@ -137,3 +137,5 @@ npm run verify-placement -- --url https://haruto-sa.github.io/ARv2/ --expect pro
 自動テストではWebXRの実空間追跡、OSのQuick Look起動、実寸精度を実証できません。2026-10-11には利用者によるスマホ動作確認の報告がありますが、今回の変更後の実機計測結果は未記録です。
 
 WebXRの操作UIの範囲とタップ抑制は[W3C DOM Overlays仕様](https://www.w3.org/TR/webxr-dom-overlays-1/)を参照しています。Quick Lookは[Apple公式説明](https://developer.apple.com/quick-look-gallery/)を参照してください。
+
+比較用ビルドの方式Cでは、カメラの画角を実測し、同じ視点で既定値と比較できます。室内での準備、60秒静止・歩行・一時遮蔽後の採点、判定不能の数え方は[画角と位置ずれの実験手順](changes/2026-12-02-ar-accuracy-experiment.md)を参照してください。

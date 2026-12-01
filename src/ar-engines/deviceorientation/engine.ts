@@ -62,6 +62,7 @@ export class LocationScene {
   private animationFrameId = 0;
   private originReady = false;
   private isDisposed = false;
+  private previewCovered = false;
   private readonly handleResize = () => this.onResize();
   private readonly handleBeforeUnload = () => this.dispose();
   private readonly gpsMinDistance: number;
@@ -404,7 +405,7 @@ export class LocationScene {
     for (const cb of this.beforeRenderCallbacks) {
       try { cb(delta); } catch (e) { console.warn('[LocationScene] before-render callback error', e); }
     }
-    this.renderer.render(this.scene, this.camera);
+    if (!this.previewCovered) this.renderer.render(this.scene, this.camera);
   };
 
   // --- Object placement ---
@@ -482,6 +483,23 @@ export class LocationScene {
   }
 
   // --- Public API ---
+
+  get verticalFov(): number { return this.camera.fov; }
+
+  setVerticalFov(degrees: number): void {
+    this.camera.fov = degrees;
+    this.camera.updateProjectionMatrix();
+  }
+
+  setPreviewCovered(covered: boolean): void { this.previewCovered = covered; }
+
+  get cameraFeed(): HTMLVideoElement | null { return this.videoElement; }
+
+  // Copy immediately after render; WebGL's default drawing buffer is cleared after presentation.
+  renderSnapshot(): HTMLCanvasElement {
+    this.renderer.render(this.scene, this.camera);
+    return this.renderer.domElement;
+  }
 
   onGpsUpdate(callback: (pos: GpsSample) => void): void {
     this.gpsCallbacks.push(callback);

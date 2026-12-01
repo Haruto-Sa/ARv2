@@ -46,7 +46,6 @@ type GeoPosition = {
 const GPS_READY_ACCURACY_METERS = 30;
 const ALIGN_MAX_DISTANCE_METERS = 300;
 const GPS_TIMEOUT_MS = 45000;
-const CAMERA_FOV_DEG = 60; // LocationScene のカメラと一致させる(ドラッグ感度計算用)
 
 // three.js/エンジンのインスタンスはリアクティブ store に乗せず、モジュール
 // ローカルに保持する(store はUI表示用の値だけを持つ)。
@@ -177,7 +176,7 @@ function startLocationScene(config: LocationConfig, initialFix?: GeolocationPosi
     lastSample = sample;
     if (!onsite) metrics.recordGpsSample(sample);
     setDebugRow('GPS精度', `${sample.accuracy.toFixed(1)}m`);
-    if (onsite || get(arState).stage === 'gps-acquiring') {
+    if (get(arState).gpsAccuracy !== sample.accuracy) {
       arState.update((st) => ({ ...st, gpsAccuracy: sample.accuracy }));
     }
     if (!onsite && get(arState).stage === 'anchored' && confirmGps) {
@@ -337,7 +336,8 @@ function handleFrame(deltaSeconds: number): void {
 
 /** AlignTouchLayer.svelte から呼ばれる。上下ドラッグのピクセル差分をメートルへ変換して高さ補正に加える。 */
 export function adjustHeight(dyPixels: number): void {
-  const metersPerPixel = (2 * rigDistance * Math.tan((CAMERA_FOV_DEG / 2) * (Math.PI / 180))) / window.innerHeight;
+  if (!scene) return;
+  const metersPerPixel = (2 * rigDistance * Math.tan((scene.verticalFov / 2) * (Math.PI / 180))) / window.innerHeight;
   dyAdjustMeters += dyPixels * metersPerPixel;
   setDebugRow('高さ補正', `${dyAdjustMeters.toFixed(1)}m`);
 }
@@ -476,6 +476,11 @@ export async function handleStart(publicOnsite = false): Promise<void> {
   } catch (error) {
     showError(`ARを開始できませんでした。 ${(error as Error)?.message ?? error}`);
   }
+}
+
+/** Only the comparison route mounts the camera experiment. */
+export function getExperimentScene(): LocationScene | null {
+  return !onsite && cameraReady && ['coarse', 'anchored'].includes(get(arState).stage) ? scene : null;
 }
 
 export function handleStartAlign(): void {
