@@ -19,6 +19,7 @@ export type LocationConfig = {
   latitude: number | null;
   longitude: number | null;
   altitude: number;
+  altitudeReference?: 'local-ground' | 'geolocation';
   yawDeg: number;
   pitchDeg: number;
   rollDeg: number;
@@ -120,6 +121,7 @@ export function normalizeConfig(raw: unknown): LocationConfig {
     latitude: numOrNull(c.latitude),
     longitude: numOrNull(c.longitude),
     altitude: num(c.altitude, DEFAULTS.altitude),
+    altitudeReference: c.altitudeReference === 'local-ground' ? 'local-ground' : 'geolocation',
     yawDeg: num(c.yawDeg, DEFAULTS.yawDeg),
     pitchDeg: num(c.pitchDeg, DEFAULTS.pitchDeg),
     rollDeg: num(c.rollDeg, DEFAULTS.rollDeg),

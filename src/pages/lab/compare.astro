@@ -21,6 +21,16 @@ const patterns = [
   <main class="wrap">
     <h1>現地ARの3方式比較</h1>
     <p>地図か一覧から検証地点を選び、同じ立ち位置で各方式を順番に試してください。</p>
+    <section aria-labelledby="indoor-title">
+      <h2 id="indoor-title">屋内で水門を配置する</h2>
+      <p>背面カメラを目の前の壁に水平に向けてください。現在地からその方向に4m進んだ地点に、高さ35cmの水門を置きます。固定地点はこのタブで15分間、3方式で共有します。</p>
+      <button type="button" id="place-indoor">この向きに検証地点を固定</button>
+      <button type="button" id="clear-indoor" hidden>固定を解除</button>
+      <p id="indoor-status" role="status"></p>
+      <ul id="indoor-methods" hidden>
+        {patterns.map((p) => <li><a href={withBase(`/lab/ar/${p.id}/?loc=heigawa-suimon&placement=indoor`)}>{p.name}</a></li>)}
+      </ul>
+    </section>
     <div id="comparison-map" aria-label="検証地点の地図"></div>
     {sites.map((site) => (
       <section id={site.id} aria-labelledby={`title-${site.id}`} tabindex="-1"
@@ -31,6 +41,10 @@ const patterns = [
             <li><a href={withBase(`/lab/ar/${pattern.id}/?loc=${encodeURIComponent(site.id)}`)}>{pattern.name}</a></li>
           ))}
         </ul>
+        {site.id === 'lab-chiiki2' && <details>
+          <summary>この地点に閉伊川水門のモデルを配置</summary>
+          <ul>{patterns.map((p) => <li><a href={withBase(`/lab/ar/${p.id}/?loc=lab-chiiki2&model=gate`)}>{p.name}</a></li>)}</ul>
+        </details>}
       </section>
     ))}
     <p><a href={withBase('/lab/')}>検証メニューへ戻る</a></p>
@@ -40,6 +54,29 @@ const patterns = [
 <script>
   import * as L from 'leaflet';
   import 'leaflet/dist/leaflet.css';
+
+  import { captureIndoorAnchor, clearIndoorAnchor, readIndoorAnchor, type IndoorAnchor } from '../../lib/ar/indoorPlacement';
+
+  const place = document.querySelector<HTMLButtonElement>('#place-indoor')!;
+  const clear = document.querySelector<HTMLButtonElement>('#clear-indoor')!;
+  const status = document.querySelector<HTMLElement>('#indoor-status')!;
+  const methods = document.querySelector<HTMLElement>('#indoor-methods')!;
+  function show(anchor: IndoorAnchor | null) {
+    methods.hidden = clear.hidden = !anchor;
+    place.hidden = !!anchor;
+    status.textContent = anchor ? `固定しました。方位 ${Math.round(anchor.bearing)}°・測位精度 約${Math.ceil(anchor.accuracy)}m。` +
+      (anchor.accuracy >= 4 ? '測位の誤差が配置距離以上です。短い歩行でのずれは判定できません。' : '横へ移動してモデルと壁の位置関係を確認してください。') : '';
+  }
+  place.addEventListener('click', async () => {
+    place.disabled = true;
+    status.textContent = '現在地とカメラの方位を取得しています…';
+    try { show(await captureIndoorAnchor()); }
+    catch (error) { status.textContent = error instanceof Error ? error.message : String(error); }
+    finally { place.disabled = false; }
+  });
+  clear.addEventListener('click', () => { clearIndoorAnchor(); show(null); });
+  window.addEventListener('pageshow', () => show(readIndoorAnchor()));
+  show(readIndoorAnchor());
 
   const map = L.map('comparison-map', { scrollWheelZoom: false });
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -74,6 +111,8 @@ const patterns = [
   }
   section { margin: 20px 0; padding: 8px 16px; background: var(--surface); }
   section:target { outline: 2px solid var(--accent); }
+  [hidden] { display: none; }
+  button { min-height: 44px; padding: 0 12px; }
   ul { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding: 0; }
   a { color: var(--water); }
   li a { display: inline-block; padding: 12px 0; }

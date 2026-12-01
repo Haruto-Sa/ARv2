@@ -16,8 +16,6 @@ const ORIENTATION_WATCHDOG_MS = 5000;
 const TOUCH_SENSITIVITY = 0.004;
 const PITCH_LIMIT = Math.PI * 0.45;
 const GPS_SMOOTHING_WINDOW = 8;
-const GPS_INITIAL_SAMPLE_COUNT = 3;
-const GPS_ACCEPT_ACCURACY_MULTIPLIER = 1.5;
 const GPS_POSITION_DEADBAND_METERS = 1.5;
 const GPS_ACCURACY_IMPROVEMENT_METERS = 8;
 const GPS_DYNAMIC_DEADBAND_ACCURACY_FACTOR = 0.5;
@@ -41,6 +39,7 @@ type GpsSample = {
 export type LocationSceneOptions = {
   gpsMinDistance?: number;
   gpsMinAccuracy?: number;
+  localHeight?: boolean;
   videoElementId?: string;
   facingMode?: 'environment' | 'user';
 };
@@ -63,13 +62,13 @@ export class LocationScene {
   private readonly handleBeforeUnload = () => this.dispose();
   private readonly gpsMinDistance: number;
   private readonly gpsMinAccuracy: number;
+  private readonly localHeight: boolean;
   private geolocationWatchId: number | null = null;
   private gpsCallbacks: Array<(pos: GpsSample) => void> = [];
   private gpsSampleCallbacks: Array<(pos: GpsSample) => void> = [];
   private gpsSamples: GpsSample[] = [];
   private lastInjectedGps: GpsSample | null = null;
   private smoothedElevation: number | null = null;
-  private gpsInjectionPaused = false;
 
   // ヨー補正(シルエット合わせの確定値)。orientation 更新の「後」に premultiply する。
   // iOS では locar の DeviceOrientationControls が毎フレーム compass でヨーを
@@ -96,6 +95,7 @@ export class LocationScene {
   private touchPrevY = 0;
 
   constructor(options: LocationSceneOptions = {}) {
+    this.localHeight = options.localHeight ?? false;
     this.gpsMinDistance = options.gpsMinDistance ?? 3;
     this.gpsMinAccuracy = options.gpsMinAccuracy ?? 60;
 
@@ -232,11 +232,15 @@ export class LocationScene {
         accuracy: typeof coords.accuracy === 'number' && Number.isFinite(coords.accuracy) ? coords.accuracy : 0,
         altitude: typeof coords.altitude === 'number' && Number.isFinite(coords.altitude) ? coords.altitude : null,
       };
-      // 生サンプルは注入停止中も通知し続ける(確定後のGPSドリフト計測に使う)
+      // 確定後のGPSドリフト計測には平滑化前のサンプルを使う
       for (const cb of this.gpsSampleCallbacks) {
         try { cb(raw); } catch (e) { console.warn('[LocationScene] gps sample callback error', e); }
       }
-      if (this.gpsInjectionPaused) return;
+      if (!Number.isFinite(coords.accuracy) || coords.accuracy > this.gpsMinAccuracy) return;
+      const previous = this.lastInjectedGps;
+      if (previous && calcDistanceMeters(previous.latitude, previous.longitude, raw.latitude, raw.longitude) > previous.accuracy + raw.accuracy) {
+        this.gpsSamples = [];
+      }
       const data = this.smoothGps(raw);
       if (!this.shouldInjectGps(raw, data)) return;
       this.injectGps(data);
@@ -246,9 +250,7 @@ export class LocationScene {
   }
 
   private shouldInjectGps(raw: GpsSample, smoothed: GpsSample): boolean {
-    const allowedAccuracy = this.lastInjectedGps ? this.gpsMinAccuracy : this.gpsMinAccuracy * GPS_ACCEPT_ACCURACY_MULTIPLIER;
-    if (raw.accuracy > allowedAccuracy) return false;
-    if (!this.lastInjectedGps) return this.gpsSamples.length >= GPS_INITIAL_SAMPLE_COUNT;
+    if (!this.lastInjectedGps) return true;
 
     const moved = calcDistanceMeters(
       this.lastInjectedGps.latitude,
@@ -265,7 +267,7 @@ export class LocationScene {
     this.lastInjectedGps = data;
     if (!this.originReady) this.originReady = true;
     this.flushPendingAdds();
-    this.updateCameraElevation(data.altitude);
+    if (!this.localHeight) this.updateCameraElevation(data.altitude);
     for (const cb of this.gpsCallbacks) cb(data);
   }
 
@@ -482,28 +484,9 @@ export class LocationScene {
     this.gpsCallbacks.push(callback);
   }
 
-  /** 平滑化前の全GPSサンプルを通知する(注入停止中も発火。計測用)。 */
+  /** 平滑化前の全GPSサンプルを計測用に通知する。 */
   onGpsSample(callback: (pos: GpsSample) => void): void {
     this.gpsSampleCallbacks.push(callback);
-  }
-
-  /**
-   * GPS のカメラ反映を停止する(watch は維持し onGpsSample は発火し続ける)。
-   * シルエット合わせ確定後、GPS再注入でアンカーが動かないようにするために使う。
-   */
-  pauseGpsInjection(): void {
-    this.gpsInjectionPaused = true;
-  }
-
-  /** GPS反映を再開する。停止中の古い平滑化バッファは捨てて取り直す。 */
-  resumeGpsInjection(): void {
-    this.gpsInjectionPaused = false;
-    this.gpsSamples = [];
-    this.lastInjectedGps = null;
-  }
-
-  get isGpsInjectionPaused(): boolean {
-    return this.gpsInjectionPaused;
   }
 
   /** ヨー補正込みの現在カメラ姿勢(コピー)を返す。 */

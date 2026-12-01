@@ -5,6 +5,7 @@
   "latitude": 39.80248362825951,
   "longitude": 141.13550924026444,
   "altitude": 0,
+  "altitudeReference": "local-ground",
   "yawDeg": 0,
   "pitchDeg": 0,
   "rollDeg": 0,

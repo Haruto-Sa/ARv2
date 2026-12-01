@@ -1,0 +1,20 @@
+---
+import { withBase } from '../lib/paths';
+---
+<nav aria-label="ARの検証">
+  <a href={withBase('/lab/compare/')}>方式を選び直す</a>
+  <output id="target-direction"></output>
+</nav>
+<script>
+  const direction = document.querySelector<HTMLOutputElement>('#target-direction')!;
+  window.addEventListener('lab-target-direction', (event) => {
+    direction.textContent = (event as CustomEvent<string>).detail;
+  });
+</script>
+<style>
+  nav { position: fixed; top: max(8px, env(safe-area-inset-top)); right: 8px; z-index: 15000;
+    text-align: right; color: white; font-size: 13px; pointer-events: none; }
+  a, output:not(:empty) { display: block; width: fit-content; margin-left: auto; padding: 7px 10px;
+    border-radius: 5px; background: rgba(5, 20, 32, .88); }
+  a { color: white; pointer-events: auto; }
+</style>

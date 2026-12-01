@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { isIndoorPlacement } from '../../../lib/ar/indoorPlacement';
+  const indoor = isIndoorPlacement();
   import { arState } from '../state';
   import {
     handleStart,
@@ -82,7 +84,7 @@
   <section class="fullscreen-panel">
     <div class="inner">
       <div class="big-icon">🌊</div>
-      <h2>実物の水門にARを重ねます</h2>
+      <h2>{indoor ? '屋内の固定地点に水門を表示します' : '実物の水門にARを重ねます'}</h2>
       <p>体験には以下の許可が必要です。次の画面で許可してください。</p>
       <div class="permission-list">
         📷 <b>カメラ</b> — 現実の風景にモデルを重ねるため<br />
@@ -90,7 +92,7 @@
         📱 <b>モーションセンサー</b> — 端末の向きを検出するため
       </div>
       <button type="button" class="primary-button" onclick={onStartClick} disabled={starting}>開始する</button>
-      <p class="intro-note">屋外の見通しの良い場所でご利用ください</p>
+      <p class="intro-note">{indoor ? '固定時と同じ方向にカメラを向けてください。' : '屋外の見通しの良い場所でご利用ください'}</p>
     </div>
   </section>
 {/if}
@@ -99,7 +101,7 @@
   <section class="bottom-panel">
     <div class="hint"><span class="spinner"></span>現在地を取得しています…</div>
     <div class="sub">
-      GPS精度: {$arState.gpsAccuracy != null ? `${$arState.gpsAccuracy.toFixed(1)} m` : '--'}(30 m 以下で開始)
+      GPS精度: {$arState.gpsAccuracy != null ? `${$arState.gpsAccuracy.toFixed(1)} m` : '--'}{indoor ? '（屋内検証）' : '（30 m 以下で開始）'}
     </div>
   </section>
 {/if}

@@ -25,8 +25,9 @@ import { get } from 'svelte/store';
 import { LocationScene } from './engine';
 import { applyModelTransform, prepareModelInstance } from './modelTransform';
 import { calcBearing, calcDistanceMeters, normalizeDeg180 } from '../../lib/geo/geodesy';
-import { loadLocationConfig, applyLatLonOverride, type LocationConfig } from '../../lib/config/locationConfig';
-import { computeFinalScale, type LoadedModel } from '../../lib/model/normalizeModel';
+import { isIndoorPlacement, reportTargetDirection, loadComparisonLocation, requestOrientationAccess } from '../../lib/ar/indoorPlacement';
+import type { LocationConfig } from '../../lib/config/locationConfig';
+import { normalizeIntoOrigin, type LoadedModel } from '../../lib/model/normalizeModel';
 import { loadModel } from '../../lib/loaders/loadModel';
 import { withBase } from '../../lib/paths';
 import { createSilhouette } from '../../lib/ar/silhouette';
@@ -54,7 +55,7 @@ let target: LocationConfig | null = null;
 let template: LoadedModel | null = null;
 let modelScale = 1;
 let lastGps: GeoPosition | null = null; // 平滑化済み(注入された)GPS
-let lastSample: GeoPosition | null = null; // 生サンプル(注入停止中も更新)
+let lastSample: GeoPosition | null = null; // 平滑化前のサンプル
 let configLoaded = false;
 
 let coarseAnchor: THREE.Group | null = null;
@@ -99,60 +100,24 @@ function showError(message: string): void {
 
 // --- 権限(iOS のモーションセンサー) ---
 
-function needsIOSPermission(): boolean {
-  const needsMotion =
-    typeof DeviceMotionEvent !== 'undefined' && typeof (DeviceMotionEvent as any).requestPermission === 'function';
-  const needsOrientation =
-    typeof DeviceOrientationEvent !== 'undefined' &&
-    typeof (DeviceOrientationEvent as any).requestPermission === 'function';
-  return needsMotion || needsOrientation;
-}
-
-async function requestMotionPermission(): Promise<boolean> {
-  let granted = true;
-  try {
-    if (typeof DeviceMotionEvent !== 'undefined' && typeof (DeviceMotionEvent as any).requestPermission === 'function') {
-      const r = await (DeviceMotionEvent as any).requestPermission();
-      granted = granted && (r === 'granted' || r === undefined);
-    }
-    if (
-      typeof DeviceOrientationEvent !== 'undefined' &&
-      typeof (DeviceOrientationEvent as any).requestPermission === 'function'
-    ) {
-      const r = await (DeviceOrientationEvent as any).requestPermission();
-      granted = granted && (r === 'granted' || r === undefined);
-    }
-  } catch (e) {
-    console.warn('[deviceorientation] requestPermission failed', e);
-    return false;
-  }
-  return granted;
-}
-
 // --- 設定・モデル ---
 
-function resolveLocationId(): string {
-  const params = new URLSearchParams(window.location.search);
-  return params.get('loc') || 'heigawa-suimon';
-}
-
 async function loadTarget(): Promise<void> {
-  const locationId = resolveLocationId();
-  const result = await loadLocationConfig(withBase(`/config/locations/${locationId}.json`));
+  const result = await loadComparisonLocation();
   if (result.issues.length) {
     console.warn('[deviceorientation] 設定の不足:\n - ' + result.issues.join('\n - '));
   }
-  const cfg = applyLatLonOverride(result.config, new URLSearchParams(window.location.search));
+  const cfg = result.config;
   target = cfg;
   metrics.targetId = cfg.id;
+  startLocationScene(cfg);
 
   const loaded = await loadModel(withBase(cfg.modelPath));
-  template = loaded;
+  const model = new THREE.Group();
+  const { finalScale } = normalizeIntoOrigin(loaded.root, cfg);
+  model.add(loaded.root);
+  template = { ...loaded, root: model, bboxMinY: 0 };
 
-  const { finalScale } = computeFinalScale(
-    { targetHeightMeters: cfg.targetHeightMeters, scale: cfg.scale },
-    { height: loaded.bboxHeight }
-  );
   modelScale = finalScale;
 
   configLoaded = true;
@@ -162,8 +127,12 @@ async function loadTarget(): Promise<void> {
 
 // --- LocationScene 起動とGPSハンドリング ---
 
-function startLocationScene(): void {
-  const s = new LocationScene({ gpsMinDistance: 1.5, gpsMinAccuracy: 60 });
+function startLocationScene(config: LocationConfig): void {
+  const s = new LocationScene({
+    gpsMinDistance: config.smoothing.ignoreSmallGpsMovementMeters,
+    gpsMinAccuracy: isIndoorPlacement() ? config.smoothing.gpsMinAccuracy : GPS_READY_ACCURACY_METERS,
+    localHeight: config.altitudeReference === 'local-ground',
+  });
   scene = s;
 
   s.onGpsSample((sample) => {
@@ -181,6 +150,7 @@ function startLocationScene(): void {
 
   s.onGpsUpdate((pos) => {
     lastGps = pos;
+    reportTargetDirection(config, pos.latitude, pos.longitude);
     const stage = get(arState).stage;
     if (stage === 'gps-acquiring') maybeEnterCoarse();
     if (stage === 'coarse') updateCoarseHud();
@@ -189,10 +159,10 @@ function startLocationScene(): void {
 
   s.onOrientationStatus((status) => {
     if (status === 'touch') {
-      if (get(arState).debugEnabled) {
+      if (get(arState).debugEnabled || isIndoorPlacement()) {
         arState.update((st) => ({
           ...st,
-          trackingBannerText: 'デバッグ: 方位センサーなし(タッチ操作)',
+          trackingBannerText: '方位を取得できません。画面をドラッグして見回してください。',
           trackingBannerVisible: true,
         }));
       } else {
@@ -216,6 +186,10 @@ function startLocationScene(): void {
 function maybeEnterCoarse(): void {
   if (get(arState).stage !== 'gps-acquiring') return;
   if (!configLoaded || !scene?.isOriginReady || !lastGps) return;
+  if (isIndoorPlacement()) {
+    startSensorTracking(null);
+    return;
+  }
   if (lastGps.accuracy > GPS_READY_ACCURACY_METERS) return;
   enterCoarse();
 }
@@ -376,13 +350,13 @@ function removeRig(): void {
   rigSilhouette = null;
 }
 
-function startSensorTracking(correctionDeg: number): void {
+function startSensorTracking(correctionDeg: number | null): void {
   if (!scene || !target || !template) return;
 
-  // GPS再注入を完全停止 → ヨー補正適用 → コンパス非依存追従へ(この順序が必須)
-  scene.pauseGpsInjection();
-  scene.setYawCorrectionDeg(correctionDeg);
-  scene.useRelativeOrientation(true);
+  if (correctionDeg !== null) {
+    scene.setYawCorrectionDeg(correctionDeg);
+    scene.useRelativeOrientation(true);
+  }
 
   const inst = template.root.clone(true);
   applyModelTransform(inst, template, { scale: modelScale, rotationDeg: target.yawDeg, heightOffset: 0 });
@@ -449,15 +423,11 @@ function playOpenClose(open: boolean): void {
 
 export async function handleStart(): Promise<void> {
   try {
-    if (needsIOSPermission()) {
-      const ok = await requestMotionPermission();
-      if (!ok) {
-        showError('モーションセンサーが許可されませんでした。設定から許可して再度お試しください。');
-        return;
-      }
+    if (!await requestOrientationAccess()) {
+      showError('モーションセンサーが許可されませんでした。設定から許可して再度お試しください。');
+      return;
     }
     transition('gps-acquiring');
-    startLocationScene();
     loadTarget().catch((error) => {
       console.warn('[deviceorientation] 設定読み込みに失敗', error);
       showError(`地点設定を読み込めませんでした: ${(error as Error)?.message ?? error}`);
@@ -480,7 +450,6 @@ export function handleAnimToggle(): void {
 export function handleRealign(): void {
   if (!scene) return;
   removeAnchoredObject();
-  scene.resumeGpsInjection();
   scene.setYawCorrectionDeg(0);
   scene.useRelativeOrientation(false);
   confirmGps = null;

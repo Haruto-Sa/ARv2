@@ -18,8 +18,6 @@ const ORIENTATION_WATCHDOG_MS = 5000;
 const TOUCH_SENSITIVITY = 0.004;
 const PITCH_LIMIT = Math.PI * 0.45;
 const GPS_SMOOTHING_WINDOW = 8;
-const GPS_INITIAL_SAMPLE_COUNT = 3;
-const GPS_ACCEPT_ACCURACY_MULTIPLIER = 1.5;
 const GPS_POSITION_DEADBAND_METERS = 1.5;
 const GPS_ACCURACY_IMPROVEMENT_METERS = 8;
 const GPS_DYNAMIC_DEADBAND_ACCURACY_FACTOR = 0.5;
@@ -43,6 +41,7 @@ type GpsSample = {
 export type LocationSceneOptions = {
   gpsMinDistance?: number;
   gpsMinAccuracy?: number;
+  localHeight?: boolean;
   videoElementId?: string;
   facingMode?: 'environment' | 'user';
 };
@@ -65,6 +64,7 @@ export class LocationScene {
   private readonly handleBeforeUnload = () => this.dispose();
   private readonly gpsMinDistance: number;
   private readonly gpsMinAccuracy: number;
+  private readonly localHeight: boolean;
   private geolocationWatchId: number | null = null;
   private gpsCallbacks: Array<(pos: { latitude: number; longitude: number; accuracy: number; altitude: number | null }) => void> = [];
   private webcamStatusCallbacks: Array<(status: { ok: boolean; code?: string; message?: string }) => void> = [];
@@ -86,6 +86,7 @@ export class LocationScene {
   private touchPrevY = 0;
 
   constructor(options: LocationSceneOptions = {}) {
+    this.localHeight = options.localHeight ?? false;
     this.gpsMinDistance = options.gpsMinDistance ?? 3;
     this.gpsMinAccuracy = options.gpsMinAccuracy ?? 60;
 
@@ -251,6 +252,11 @@ export class LocationScene {
         altitude:
           typeof coords.altitude === 'number' && Number.isFinite(coords.altitude) ? coords.altitude : null,
       };
+      if (!Number.isFinite(coords.accuracy) || coords.accuracy > this.gpsMinAccuracy) return;
+      const previous = this.lastInjectedGps;
+      if (previous && calcDistanceMeters(previous.latitude, previous.longitude, raw.latitude, raw.longitude) > previous.accuracy + raw.accuracy) {
+        this.gpsSamples = [];
+      }
       const data = this.smoothGps(raw);
       if (!this.shouldInjectGps(raw, data)) return;
       this.injectGps(data);
@@ -260,14 +266,7 @@ export class LocationScene {
   }
 
   private shouldInjectGps(raw: GpsSample, smoothed: GpsSample): boolean {
-    const allowedAccuracy = this.lastInjectedGps ? this.gpsMinAccuracy : this.gpsMinAccuracy * GPS_ACCEPT_ACCURACY_MULTIPLIER;
-    if (raw.accuracy > allowedAccuracy) {
-      return false;
-    }
-
-    if (!this.lastInjectedGps) {
-      return this.gpsSamples.length >= GPS_INITIAL_SAMPLE_COUNT;
-    }
+    if (!this.lastInjectedGps) return true;
 
     const moved = calcDistanceMeters(
       this.lastInjectedGps.latitude,
@@ -292,7 +291,7 @@ export class LocationScene {
     }
 
     this.flushPendingAdds();
-    this.updateCameraElevation(data.altitude);
+    if (!this.localHeight) this.updateCameraElevation(data.altitude);
 
     for (const cb of this.gpsCallbacks) {
       cb(data);

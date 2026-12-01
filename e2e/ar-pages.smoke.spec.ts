@@ -54,3 +54,33 @@ for (const site of sites) {
     }
   });
 }
+
+test('@touch 屋内固定は方位拒否から再試行でき、Safari形式の方位で同じ地点を選び直せる', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 35, longitude: 139, accuracy: 25 });
+  await page.addInitScript(() => {
+    let attempts = 0;
+    Object.defineProperty(DeviceOrientationEvent, 'requestPermission', {
+      value: async () => ++attempts === 1 ? 'denied' : 'granted',
+    });
+    setInterval(() => {
+      const sample = new Event('deviceorientation');
+      Object.assign(sample, { beta: 90, gamma: 0, alpha: 15, absolute: false, webkitCompassHeading: 90 });
+      window.dispatchEvent(sample);
+    }, 80);
+  });
+  await page.route('https://tile.openstreetmap.org/**', route => route.abort());
+  await page.goto(base + '/lab/compare/');
+  const place = page.getByRole('button', { name: 'この向きに検証地点を固定' });
+  await place.click();
+  await expect(page.locator('#indoor-status')).toContainText('許可して');
+  await expect(page.locator('#indoor-methods')).toBeHidden();
+  await place.click();
+  await expect(page.locator('#indoor-status')).toContainText('90°');
+  await expect(page.locator('#indoor-status')).toContainText('25m');
+  await page.reload();
+  await expect(page.locator('#indoor-methods a')).toHaveCount(3);
+  await expect(place).toBeHidden();
+  await page.getByRole('button', { name: '固定を解除' }).click();
+  await expect(place).toBeVisible();
+});

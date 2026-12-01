@@ -1,0 +1,97 @@
+import { expect, test } from '@playwright/test';
+import type { Mesh, Scene, Camera, WebGLRenderer } from 'three';
+
+type Observation = { x: number; z: number; cameraX: number; cameraZ: number; screenX: number; screenY: number; depth: number; draws: number };
+declare global {
+  interface Window { indoorTestPose?: Observation; indoorTestAlpha: number }
+}
+
+test.use({
+  viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/136.0 Mobile Safari/537.36',
+  permissions: ['geolocation', 'camera', 'accelerometer', 'gyroscope', 'magnetometer'],
+  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
+});
+
+for (const method of ['locar', 'arjs', 'deviceorientation']) {
+  for (const placement of ['indoor', 'campus']) {
+    test(`@webgl 固定地点で実GLBが描画され、回転と歩行で視点が変わる ${method} ${placement}`, async ({ page, context }) => {
+      test.setTimeout(60000);
+      const indoor = placement === 'indoor';
+      const latitude = indoor ? 35 : 39.80248362825951 - 25 / 111319.49;
+      const longitude = indoor ? 139 : 141.13550924026444;
+      await context.setGeolocation({ latitude, longitude, accuracy: 0.5 });
+      await page.addInitScript(() => {
+        window.indoorTestAlpha = 0;
+        setInterval(() => {
+          for (const type of ['deviceorientationabsolute', 'deviceorientation']) {
+            window.dispatchEvent(new DeviceOrientationEvent(type, { absolute: true, alpha: window.indoorTestAlpha, beta: 90, gamma: 0 }));
+          }
+        }, 60);
+        // 実際に描画された扉とレンダラーのカメラを観測する。製品コードにテスト用座標を渡さない。
+        const events = new EventTarget();
+        Object.assign(window, { __THREE_DEVTOOLS__: events });
+        events.addEventListener('observe', (event) => {
+          const renderer = (event as CustomEvent).detail as WebGLRenderer;
+          if (typeof renderer.render !== 'function' || !renderer.domElement) return;
+          const render = renderer.render.bind(renderer);
+          let observed: Mesh | undefined;
+          let draws = 0;
+          renderer.render = (scene: Scene, camera: Camera) => {
+            const door = scene.getObjectByName('mon3') as Mesh | undefined;
+            if (door?.isMesh && observed !== door) {
+              observed = door;
+              draws = 0;
+              door.onAfterRender = () => { draws++; };
+              door.geometry.computeBoundingSphere();
+            }
+            render(scene, camera);
+            if (!door?.geometry?.boundingSphere) return;
+            const centre = door.localToWorld(door.geometry.boundingSphere.center.clone());
+            const pixel = centre.clone().project(camera);
+            const eye = camera.getWorldPosition(centre.clone());
+            window.indoorTestPose = { x: centre.x, z: centre.z, cameraX: eye.x, cameraZ: eye.z,
+              screenX: pixel.x, screenY: pixel.y, depth: pixel.z, draws };
+          };
+        });
+      });
+      await page.route('https://tile.openstreetmap.org/**', route => route.abort());
+      const base = process.env.DEPLOY_TARGET === 'gh-pages' ? '/ARv2' : '';
+      await page.goto(base + '/lab/compare/');
+      if (indoor) {
+        await page.getByRole('button', { name: 'この向きに検証地点を固定' }).click();
+        await page.locator(`#indoor-methods a[href*="/${method}/"]`).click();
+      } else {
+        await page.getByText('この地点に閉伊川水門のモデルを配置').click();
+        await page.locator(`details a[href*="/${method}/"]`).click();
+      }
+      await page.getByRole('button', { name: /ARを開始|開始する/ }).click();
+      if (!indoor && method === 'deviceorientation') {
+        await page.getByRole('button', { name: '位置合わせを開始' }).click();
+        await page.locator('#align-touch-layer').tap();
+        await expect(page.getByRole('button', { name: '合わせ直す' })).toBeVisible();
+      }
+      const pose = () => page.evaluate(() => window.indoorTestPose);
+      await expect.poll(async () => (await pose())?.draws ?? 0, { timeout: 25000 }).toBeGreaterThan(1);
+      const start = (await pose())!;
+      expect(Math.abs(start.screenX)).toBeLessThan(1);
+      expect(Math.abs(start.screenY)).toBeLessThan(1);
+      expect(Math.abs(start.depth)).toBeLessThan(1);
+      await page.evaluate(() => { window.indoorTestAlpha = 315; });
+      await expect.poll(async () => Math.abs((await pose())!.screenX - start.screenX)).toBeGreaterThan(0.5);
+      await page.evaluate(() => { window.indoorTestAlpha = 0; });
+      await context.setGeolocation({ latitude, longitude: longitude + 3 / (111319.49 * Math.cos(latitude * Math.PI / 180)), accuracy: 0.5 });
+      await expect.poll(async () => (await pose())!.cameraX - start.cameraX).toBeGreaterThan(1.5);
+      const moved = (await pose())!;
+      expect(moved.x).toBeCloseTo(start.x, 4);
+      expect(moved.z).toBeCloseTo(start.z, 4);
+      expect(await page.evaluate(() => innerWidth)).toBe(390);
+      await page.getByRole('link', { name: '方式を選び直す' }).click();
+      if (indoor) {
+        await expect(page.locator('#indoor-methods')).toBeVisible();
+        await page.getByRole('button', { name: '固定を解除' }).click();
+        await expect(page.locator('#indoor-methods')).toBeHidden();
+      }
+    });
+  }
+}
