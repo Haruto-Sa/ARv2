@@ -9,7 +9,7 @@
 | 開始条件に合わない場合も操作できる | 遠隔地ではGLBとカメラを起動する前に距離と3Dビューアを案内する。カメラ拒否時に映像・描画面を片付け再試行を表示する。粗い測位では位置合わせ開始を待つ。 |
 | 既存体験との互換性 | 卓上展示の向きを独立設定に移し、学内の水門比較は高さ5 m、屋内比較は35 cmを維持する。 |
 
-12月2日のローカル確認はNode 22、`npm run check`、`npm test`（79件）、`npm run validate-config`（2地点）、`CI=1 npm run test:e2e`（56件）。E2Eには模擬カメラ・GPS・姿勢を使う。2種類の配信パス、公開ビルドのモデル・地点設定・検証ルート除外はCIの `verify-placement` と `assert-no-lab.sh` で確認する。
+12月2日のローカル確認はNode 22、`npm run check`、`npm test`（79件）、`npm run validate-config`（2地点）、`CI=1 npm run test:e2e`（修正後57件成功）。E2Eには模擬カメラ・GPS・姿勢を使う。`56073af` のGitHub Pages用とCloudflare用の各ビルドで `verify-placement -- --dir dist --expect production --commit 56073af` と `scripts/assert-no-lab.sh` に成功した。学内用の高さ指定は `aa121fb` で現地設定の倍率から独立させた。同コミットの `npm run codex-review -- --base origin/main --round 2` は pass（指摘0件）。
 
 メニューの自動送りが2 pxで停止した試行があり、1フレームの移動量が整数に丸められて消える処理を修正した。毎秒24 pxという既存の速度を保ち、1 px未満の移動を次のフレームに繰り越す。
 
