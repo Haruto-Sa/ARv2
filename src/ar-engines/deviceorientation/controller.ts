@@ -26,7 +26,7 @@ import { LocationScene } from './engine';
 import { applyModelTransform, prepareModelInstance } from './modelTransform';
 import { calcBearing, calcDistanceMeters, normalizeDeg180 } from '../../lib/geo/geodesy';
 import { isIndoorPlacement, reportTargetDirection, loadComparisonLocation, requestOrientationAccess } from '../../lib/ar/indoorPlacement';
-import type { LocationConfig } from '../../lib/config/locationConfig';
+import { loadLocationConfig, type LocationConfig } from '../../lib/config/locationConfig';
 import { normalizeIntoOrigin, type LoadedModel } from '../../lib/model/normalizeModel';
 import { loadModel } from '../../lib/loaders/loadModel';
 import { withBase } from '../../lib/paths';
@@ -57,8 +57,12 @@ let modelScale = 1;
 let lastGps: GeoPosition | null = null; // 平滑化済み(注入された)GPS
 let lastSample: GeoPosition | null = null; // 平滑化前のサンプル
 let configLoaded = false;
+let onsite = false;
+let indoor = false;
+let cameraReady = false;
 
 let coarseAnchor: THREE.Group | null = null;
+let silhouette: THREE.Object3D | null = null;
 
 let rig: THREE.Group | null = null;
 let rigHolder: THREE.Group | null = null;
@@ -79,6 +83,7 @@ const tmpQuat = new THREE.Quaternion();
 const tmpVec = new THREE.Vector3();
 
 function setDebugRow(key: string, value: string): void {
+  if (onsite) return;
   arState.update((s) => ({ ...s, debugRows: { ...s.debugRows, [key]: value } }));
 }
 
@@ -94,6 +99,10 @@ function transition(stage: Stage): void {
 }
 
 function showError(message: string): void {
+  if (get(arState).stage === 'error') return;
+  if (gpsTimeoutTimer) clearTimeout(gpsTimeoutTimer);
+  scene?.dispose();
+  scene = null;
   arState.update((s) => ({ ...s, errorMessage: message }));
   transition('error');
 }
@@ -103,16 +112,35 @@ function showError(message: string): void {
 // --- 設定・モデル ---
 
 async function loadTarget(): Promise<void> {
-  const result = await loadComparisonLocation();
+  const result = onsite
+    ? await loadLocationConfig(withBase('/config/locations/heigawa-suimon.json'))
+    : await loadComparisonLocation();
   if (result.issues.length) {
+    if (onsite) throw new Error(result.issues.join(' '));
     console.warn('[deviceorientation] 設定の不足:\n - ' + result.issues.join('\n - '));
   }
   const cfg = result.config;
   target = cfg;
   metrics.targetId = cfg.id;
-  startLocationScene(cfg);
+  let initialFix: GeolocationPosition | undefined;
+  if (onsite) {
+    if (!navigator.geolocation) throw new Error('この端末では位置情報を取得できません。');
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('このブラウザではカメラを起動できません。');
+    arState.update(st => ({ ...st, gpsAccuracyLimit: Math.min(cfg.smoothing.gpsMinAccuracy, GPS_READY_ACCURACY_METERS) }));
+    initialFix = await new Promise<GeolocationPosition>((resolve, reject) =>
+      navigator.geolocation.getCurrentPosition(resolve, () => reject(new Error('位置情報の許可と電波状況を確認してください。')),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }));
+    const { latitude, longitude, accuracy } = initialFix.coords;
+    const distance = calcDistanceMeters(latitude, longitude, cfg.latitude!, cfg.longitude!);
+    if (distance - accuracy > ALIGN_MAX_DISTANCE_METERS) {
+      showError(`ここから閉伊川水門までは約${Math.round(distance).toLocaleString('ja-JP')} mです。水門から300 m以内で開始してください。`);
+      return;
+    }
+  }
+  startLocationScene(cfg, initialFix);
 
   const loaded = await loadModel(withBase(cfg.modelPath));
+  if (get(arState).stage === 'error') return;
   const model = new THREE.Group();
   const { finalScale } = normalizeIntoOrigin(loaded.root, cfg);
   model.add(loaded.root);
@@ -127,23 +155,32 @@ async function loadTarget(): Promise<void> {
 
 // --- LocationScene 起動とGPSハンドリング ---
 
-function startLocationScene(config: LocationConfig): void {
+function startLocationScene(config: LocationConfig, initialFix?: GeolocationPosition): void {
+  const gpsMinAccuracy = indoor ? config.smoothing.gpsMinAccuracy : Math.min(config.smoothing.gpsMinAccuracy, GPS_READY_ACCURACY_METERS);
+  arState.update(st => ({ ...st, gpsAccuracyLimit: gpsMinAccuracy }));
   const s = new LocationScene({
     site: { latitude: config.latitude!, longitude: config.longitude! },
     gpsMinDistance: config.smoothing.ignoreSmallGpsMovementMeters,
-    gpsMinAccuracy: isIndoorPlacement() ? config.smoothing.gpsMinAccuracy : GPS_READY_ACCURACY_METERS,
+    gpsMinAccuracy,
+    onCameraReady: () => {
+      cameraReady = true;
+      if (onsite) s.reconnectOrientation();
+      maybeEnterCoarse();
+    },
+    onCameraError: onsite ? () => showError('カメラを起動できません。カメラの許可を確認してください。') : undefined,
+    onGpsDenied: onsite ? () => showError('位置情報の利用が許可されていません。') : undefined,
     localHeight: config.altitudeReference === 'local-ground',
   });
   scene = s;
 
   s.onGpsSample((sample) => {
     lastSample = sample;
-    metrics.recordGpsSample(sample);
+    if (!onsite) metrics.recordGpsSample(sample);
     setDebugRow('GPS精度', `${sample.accuracy.toFixed(1)}m`);
-    if (get(arState).stage === 'gps-acquiring') {
+    if (onsite || get(arState).stage === 'gps-acquiring') {
       arState.update((st) => ({ ...st, gpsAccuracy: sample.accuracy }));
     }
-    if (get(arState).stage === 'anchored' && confirmGps) {
+    if (!onsite && get(arState).stage === 'anchored' && confirmGps) {
       const drift = calcDistanceMeters(confirmGps.latitude, confirmGps.longitude, sample.latitude, sample.longitude);
       setDebugRow('GPSドリフト', `${drift.toFixed(1)}m`);
     }
@@ -151,7 +188,7 @@ function startLocationScene(config: LocationConfig): void {
 
   s.onGpsUpdate((pos) => {
     lastGps = pos;
-    reportTargetDirection(config, pos.latitude, pos.longitude);
+    if (!onsite) reportTargetDirection(config, pos.latitude, pos.longitude);
     const stage = get(arState).stage;
     if (stage === 'gps-acquiring') maybeEnterCoarse();
     if (stage === 'coarse') updateCoarseHud();
@@ -159,15 +196,16 @@ function startLocationScene(config: LocationConfig): void {
   });
 
   s.onOrientationStatus((status) => {
+    if (onsite && status === 'sensor') maybeEnterCoarse();
     if (status === 'touch') {
-      if (get(arState).debugEnabled || isIndoorPlacement()) {
+      if ((!onsite && get(arState).debugEnabled) || indoor) {
         arState.update((st) => ({
           ...st,
           trackingBannerText: '方位を取得できません。画面をドラッグして見回してください。',
           trackingBannerVisible: true,
         }));
       } else {
-        showError('この端末では方位センサーが利用できないため、このARパターンを利用できません。モーションセンサーを許可してからお試しください。');
+        showError('この端末では方位センサーが利用できないため、現地ARを開始できません。モーションセンサーを許可してからお試しください。');
       }
     }
   });
@@ -175,11 +213,13 @@ function startLocationScene(config: LocationConfig): void {
   s.onBeforeRender(handleFrame);
 
   // iOS: 許可取得後の orientation 再接続
-  s.reconnectOrientation();
+  if (!onsite) s.reconnectOrientation();
+  if (initialFix) s.handleGpsPosition(initialFix);
 
   gpsTimeoutTimer = setTimeout(() => {
     if (get(arState).stage === 'gps-acquiring') {
-      showError('GPSを取得できませんでした。屋外の見通しの良い場所で再度お試しください。');
+      if (onsite && lastGps && !cameraReady) showError('カメラの映像が届いていません。利用許可を確認して再度お試しください。');
+      else if (!lastGps) showError('十分な精度の位置情報を取得できませんでした。屋外の見通しの良い場所で再度お試しください。');
     }
   }, GPS_TIMEOUT_MS);
 }
@@ -187,11 +227,12 @@ function startLocationScene(config: LocationConfig): void {
 function maybeEnterCoarse(): void {
   if (get(arState).stage !== 'gps-acquiring') return;
   if (!configLoaded || !scene?.isOriginReady || !lastGps) return;
-  if (isIndoorPlacement()) {
+  if (onsite && (!cameraReady || scene.orientationStatus !== 'sensor')) return;
+  if (indoor) {
     startSensorTracking(null);
     return;
   }
-  if (lastGps.accuracy > GPS_READY_ACCURACY_METERS) return;
+  if (lastGps.accuracy > get(arState).gpsAccuracyLimit) return;
   enterCoarse();
 }
 
@@ -201,7 +242,7 @@ function enterCoarse(): void {
   if (!scene || !target || !template) return;
 
   if (!coarseAnchor) {
-    const sil = createSilhouette(template);
+    const sil = silhouette ??= createSilhouette(template);
     applyModelTransform(sil, template, { scale: modelScale, rotationDeg: target.yawDeg, heightOffset: 0 });
     const anchor = new THREE.Group();
     anchor.add(sil);
@@ -240,7 +281,7 @@ function enterAligning(): void {
 
   const newRig = new THREE.Group();
   const holder = new THREE.Group();
-  const sil = createSilhouette(template);
+  const sil = silhouette ??= createSilhouette(template);
   newRig.add(holder);
   holder.add(sil);
   scene.addSceneObject(newRig);
@@ -250,7 +291,7 @@ function enterAligning(): void {
   rigSilhouette = sil;
   updateRigParams();
 
-  metrics.markStage2Start();
+  if (!onsite) metrics.markStage2Start();
   transition('aligning');
 }
 
@@ -322,7 +363,7 @@ function confirmAlignment(): void {
   });
   const distance = calcDistanceMeters(gps.latitude, gps.longitude, target.latitude!, target.longitude!);
 
-  metrics.markConfirm({
+  if (!onsite) metrics.markConfirm({
     correctionDeg: result.correctionDeg,
     trueBearingDeg: result.trueBearingDeg,
     virtualBearingDeg: result.virtualBearingDeg,
@@ -384,7 +425,7 @@ function startSensorTracking(correctionDeg: number | null): void {
 function enterAnchored(): void {
   const hasAnim = actions.length > 0;
   arState.update((s) => ({ ...s, hasAnim, animOpen: false }));
-  if (!get(arState).debugEnabled) {
+  if (onsite || !get(arState).debugEnabled) {
     arState.update((s) => ({ ...s, trackingBannerVisible: true }));
     setTimeout(() => arState.update((s) => ({ ...s, trackingBannerVisible: false })), 6000);
   }
@@ -422,19 +463,18 @@ function playOpenClose(open: boolean): void {
 
 // --- UI 操作(Svelteコンポーネントから呼ばれる) ---
 
-export async function handleStart(): Promise<void> {
+export async function handleStart(publicOnsite = false): Promise<void> {
+  onsite = publicOnsite;
+  indoor = !onsite && isIndoorPlacement();
   try {
     if (!await requestOrientationAccess()) {
       showError('モーションセンサーが許可されませんでした。設定から許可して再度お試しください。');
       return;
     }
     transition('gps-acquiring');
-    loadTarget().catch((error) => {
-      console.warn('[deviceorientation] 設定読み込みに失敗', error);
-      showError(`地点設定を読み込めませんでした: ${(error as Error)?.message ?? error}`);
-    });
+    await loadTarget();
   } catch (error) {
-    console.error('[deviceorientation] 開始処理でエラー', error);
+    showError(`ARを開始できませんでした。 ${(error as Error)?.message ?? error}`);
   }
 }
 

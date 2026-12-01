@@ -1,0 +1,38 @@
+---
+import ArPageLayout from '../../layouts/ArPageLayout.astro';
+import StagePanels from '../../ar-engines/deviceorientation/components/StagePanels.svelte';
+import TrackingBanner from '../../ar-engines/deviceorientation/components/TrackingBanner.svelte';
+import { withBase } from '../../lib/paths';
+---
+
+<ArPageLayout title="閉伊川水門の現地AR | 岩手県宮古市">
+  <nav aria-label="現地ARのナビゲーション">
+    <a href={withBase('/#menu')}>← 体験メニュー</a>
+    <a href={withBase('/viewer/')}>3Dで見る</a>
+  </nav>
+  <StagePanels onsite client:only="svelte">
+    <p slot="fallback">閉伊川水門の現地ARを読み込んでいます…</p>
+  </StagePanels>
+  <TrackingBanner client:only="svelte" />
+</ArPageLayout>
+
+<style>
+  nav {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 13000;
+  }
+  nav a {
+    pointer-events: auto;
+    color: white;
+    background: #102b39;
+    padding: 10px 14px;
+    border-radius: 8px;
+    text-decoration: none;
+  }
+</style>

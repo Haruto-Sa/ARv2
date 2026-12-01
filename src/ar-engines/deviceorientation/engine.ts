@@ -6,7 +6,7 @@
 // (パターン間の独立性を保つため、GPSスムージング等のロジックは重複を許容する)。
 
 import * as THREE from 'three';
-import { DeviceOrientationControls, LocAR, Webcam } from 'locar';
+import { DeviceOrientationControls, LocAR } from 'locar';
 import { calcDistanceMeters, siteProjection } from '../../lib/geo/geodesy';
 import { yawCorrectionQuaternion } from '../../lib/alignment/heading';
 import { RelativeOrientationControls } from '../../lib/ar/RelativeOrientationControls';
@@ -41,6 +41,9 @@ export type LocationSceneOptions = {
   gpsMinDistance?: number;
   gpsMinAccuracy?: number;
   localHeight?: boolean;
+  onCameraReady?: () => void;
+  onCameraError?: () => void;
+  onGpsDenied?: () => void;
   videoElementId?: string;
   facingMode?: 'environment' | 'user';
 };
@@ -52,7 +55,7 @@ export class LocationScene {
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
   private locationBased: LocAR | null = null;
-  private webcam: Webcam | null = null;
+  private stream: MediaStream | null = null;
   private deviceControls: DeviceOrientationControls | null = null;
   private videoElement: HTMLVideoElement | null;
   private pendingAdds: PendingPlacement[] = [];
@@ -83,7 +86,7 @@ export class LocationScene {
   private readonly renderClock = new THREE.Clock();
 
   private _orientationStatus: OrientationStatus = 'pending';
-  private orientationEventReceived = false;
+  private readonly sensorListeners = new AbortController();
   private orientationStatusCallbacks: Array<(status: OrientationStatus) => void> = [];
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -131,25 +134,14 @@ export class LocationScene {
     canvas.style.backgroundColor = 'transparent';
     canvas.setAttribute('aria-hidden', 'true');
 
-    const facingMode = options.facingMode ?? 'environment';
-    const videoSelector = this.videoElement ? `#${this.videoElement.id}` : undefined;
-    this.webcam = new Webcam({ video: { facingMode } }, videoSelector);
-    if (this.webcam.on) {
-      this.webcam.on('webcamstarted', () => {
-        if (this.videoElement) this.videoElement.style.opacity = '1';
-      });
-      this.webcam.on('webcamerror', (event: any) => {
-        console.warn('[LocationScene] カメラの初期化に失敗しました', event);
-        if (this.videoElement) this.videoElement.style.opacity = '0';
-      });
-    }
+    void this.startCamera(options);
 
     this.locationBased = new LocAR(this.scene, this.camera, {
       gpsMinDistance: this.gpsMinDistance,
       gpsMinAccuracy: this.gpsMinAccuracy,
     });
     this.locationBased.setProjection(siteProjection(options.site.latitude, options.site.longitude));
-    this.startGeolocationWatch();
+    this.startGeolocationWatch(options.onGpsDenied);
 
     this.deviceControls = new DeviceOrientationControls(this.camera, {
       enablePermissionDialog: false,
@@ -157,7 +149,6 @@ export class LocationScene {
     this.deviceControls.init();
     this.deviceControls.connect();
 
-    this.setupOrientationWatchdog();
     this.setupTouchControls();
 
     window.addEventListener('resize', this.handleResize);
@@ -169,23 +160,18 @@ export class LocationScene {
   // --- Orientation watchdog ---
 
   private setupOrientationWatchdog(): void {
-    const handler = () => {
-      if (this.orientationEventReceived) return;
-      this.orientationEventReceived = true;
+    const handler = (event: DeviceOrientationEvent) => {
+      if (![event.alpha, event.beta, event.gamma].every(Number.isFinite)) return;
+      this.sensorListeners.abort();
+      if (this.watchdogTimer) clearTimeout(this.watchdogTimer);
       this.setOrientationStatus('sensor');
-      window.removeEventListener('deviceorientation', handler);
-      window.removeEventListener('deviceorientationabsolute', handler);
     };
-
-    window.addEventListener('deviceorientation', handler);
-    window.addEventListener('deviceorientationabsolute', handler);
-
+    const options = { signal: this.sensorListeners.signal };
+    window.addEventListener('deviceorientation', handler, options);
+    window.addEventListener('deviceorientationabsolute', handler as EventListener, options);
     this.watchdogTimer = setTimeout(() => {
-      if (!this.orientationEventReceived) {
-        this.setOrientationStatus('touch');
-      }
-      window.removeEventListener('deviceorientation', handler);
-      window.removeEventListener('deviceorientationabsolute', handler);
+      this.sensorListeners.abort();
+      this.setOrientationStatus('touch');
     }, ORIENTATION_WATCHDOG_MS);
   }
 
@@ -197,19 +183,9 @@ export class LocationScene {
     }
   }
 
-  restartOrientationDetection(): void {
-    this.orientationEventReceived = false;
-    this._orientationStatus = 'pending';
-    if (this.watchdogTimer) {
-      clearTimeout(this.watchdogTimer);
-      this.watchdogTimer = null;
-    }
-    this.setupOrientationWatchdog();
-  }
-
   // --- GPS filtering ---
 
-  private startGeolocationWatch(): void {
+  private startGeolocationWatch(onDenied?: () => void): void {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       console.warn('[LocationScene] Geolocation API が利用できません');
       return;
@@ -217,7 +193,10 @@ export class LocationScene {
     try {
       this.geolocationWatchId = navigator.geolocation.watchPosition(
         (position) => this.handleGpsPosition(position),
-        (error) => console.warn('[LocationScene] GPS 取得中にエラーが発生しました', error),
+        (error) => {
+          if (error.code === error.PERMISSION_DENIED) onDenied?.();
+          console.warn('[LocationScene] GPS 取得中にエラーが発生しました', error);
+        },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
     } catch (error) {
@@ -225,7 +204,7 @@ export class LocationScene {
     }
   }
 
-  private handleGpsPosition(position: GeolocationPosition): void {
+  handleGpsPosition(position: GeolocationPosition): void {
     try {
       const coords = position.coords;
       const raw: GpsSample = {
@@ -336,6 +315,28 @@ export class LocationScene {
   }
 
   // --- Video element setup ---
+
+  private async startCamera(options: LocationSceneOptions): Promise<void> {
+    const video = this.videoElement;
+    if (!video) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: options.facingMode ?? 'environment' } });
+      if (this.isDisposed) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      this.stream = stream;
+      video.srcObject = stream;
+      await video.play();
+      if (this.isDisposed) return;
+      video.style.opacity = '1';
+      options.onCameraReady?.();
+    } catch (error) {
+      if (this.isDisposed) return;
+      console.warn('[LocationScene] カメラの初期化に失敗しました', error);
+      options.onCameraError?.();
+    }
+  }
 
   private setupVideoElement(preferredId?: string): HTMLVideoElement | null {
     if (typeof document === 'undefined') return null;
@@ -575,7 +576,7 @@ export class LocationScene {
     if (!this.deviceControls) return;
     try { this.deviceControls.disconnect(); } catch (_e) { /* ignore */ }
     this.deviceControls.connect();
-    this.restartOrientationDetection();
+    this.setupOrientationWatchdog();
   }
 
   // --- Resize / Dispose ---
@@ -616,11 +617,10 @@ export class LocationScene {
       console.warn('[LocationScene] DeviceOrientationControls の破棄に失敗しました', error);
     }
 
-    try {
-      this.webcam?.dispose();
-    } catch (error) {
-      console.warn('[LocationScene] Webcam の破棄に失敗しました', error);
-    }
+    this.sensorListeners.abort();
+    this.stream?.getTracks().forEach(track => track.stop());
+    if (this.videoElement) this.videoElement.srcObject = null;
+    this.stream = null;
 
     this.pendingAdds = [];
     this.gpsSamples = [];

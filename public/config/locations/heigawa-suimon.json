@@ -2,20 +2,21 @@
   "id": "heigawa-suimon",
   "name": "閉伊川水門",
   "modelPath": "/models/suimon-kousin.glb",
-  "latitude": 39.6393659,
-  "longitude": 141.9640841,
-  "altitude": 10,
-  "yawDeg": 30,
+  "latitude": 39.63925953,
+  "longitude": 141.96414244,
+  "altitude": -5.35,
+  "altitudeReference": "local-ground",
+  "yawDeg": -12.42,
   "pitchDeg": 0,
   "rollDeg": 0,
-  "targetHeightMeters": 5.0,
+  "targetHeightMeters": null,
   "scale": 1.0,
   "anchorMode": "gps",
   "originMode": "bottom-center",
   "positionOffsetMeters": { "x": 0, "y": 0, "z": 0 },
   "smoothing": {
     "ignoreSmallGpsMovementMeters": 0.5,
-    "gpsMinAccuracy": 60
+    "gpsMinAccuracy": 15
   },
   "animation": {
     "enabled": true,
