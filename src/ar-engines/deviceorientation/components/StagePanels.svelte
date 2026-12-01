@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isIndoorPlacement } from '../../../lib/ar/indoorPlacement';
-  const indoor = isIndoorPlacement();
+  const { onsite = false }: { onsite?: boolean } = $props();
+  const indoor = $derived(!onsite && isIndoorPlacement());
   import { arState } from '../state';
   import {
     handleStart,
@@ -20,7 +21,7 @@
   async function onStartClick(): Promise<void> {
     starting = true;
     try {
-      await handleStart();
+      await handleStart(onsite);
     } finally {
       starting = false;
     }
@@ -81,11 +82,11 @@
 </script>
 
 {#if $arState.stage === 'intro'}
-  <section class="fullscreen-panel">
+  <section class="fullscreen-panel" class:onsite>
     <div class="inner">
       <div class="big-icon">🌊</div>
-      <h2>{indoor ? '屋内の固定地点に水門を表示します' : '実物の水門にARを重ねます'}</h2>
-      <p>体験には以下の許可が必要です。次の画面で許可してください。</p>
+      <h2>{onsite ? '宮古市・閉伊川水門の現地AR' : indoor ? '屋内の固定地点に水門を表示します' : '実物の水門にARを重ねます'}</h2>
+      <p>{onsite ? '水門から300 m以内の見通しのよい場所で、画面の輪郭を実物に合わせます。' : '体験には以下の許可が必要です。次の画面で許可してください。'}</p>
       <div class="permission-list">
         📷 <b>カメラ</b> — 現実の風景にモデルを重ねるため<br />
         📍 <b>位置情報</b> — あなたと水門の位置関係を計算するため<br />
@@ -101,7 +102,7 @@
   <section class="bottom-panel">
     <div class="hint"><span class="spinner"></span>現在地を取得しています…</div>
     <div class="sub">
-      GPS精度: {$arState.gpsAccuracy != null ? `${$arState.gpsAccuracy.toFixed(1)} m` : '--'}{indoor ? '（屋内検証）' : '（30 m 以下で開始）'}
+      GPS精度: {$arState.gpsAccuracy != null ? `${$arState.gpsAccuracy.toFixed(1)} m` : '--'}{indoor ? '（屋内検証）' : `（${$arState.gpsAccuracyLimit} m 以下で開始）`}
     </div>
   </section>
 {/if}
@@ -139,6 +140,9 @@
 
 {#if $arState.stage === 'anchored'}
   <section class="bottom-panel">
+    {#if onsite && $arState.gpsAccuracy != null}
+      <div class="hint small">GPS推定精度 {$arState.gpsAccuracy.toFixed(1)} m{$arState.gpsAccuracy > $arState.gpsAccuracyLimit ? ' · 測位が改善するまで視点の位置を保持します' : ''}</div>
+    {/if}
     <div class="button-row">
       {#if $arState.hasAnim}
         <button type="button" class="primary-button" onclick={handleAnimToggle}>{animToggleLabel}</button>
@@ -149,7 +153,7 @@
 {/if}
 
 {#if $arState.stage === 'error'}
-  <section class="fullscreen-panel">
+  <section class="fullscreen-panel" class:onsite>
     <div class="inner">
       <div class="big-icon">⚠️</div>
       <h2>開始できませんでした</h2>
@@ -160,6 +164,7 @@
 {/if}
 
 <style>
+  .fullscreen-panel, .bottom-panel, .guide-banner { color: white; }
   .fullscreen-panel {
     position: fixed;
     inset: 0;
@@ -173,6 +178,16 @@
     transform: translate(-50%, -50%);
     width: min(86vw, 360px);
     text-align: center;
+  }
+  .fullscreen-panel.onsite {
+    display: grid;
+    place-items: safe center;
+    padding: max(58px, env(safe-area-inset-top)) 0 20px;
+    overflow-y: auto;
+  }
+  .fullscreen-panel.onsite .inner {
+    position: static;
+    transform: none;
   }
   .big-icon {
     font-size: 44px;

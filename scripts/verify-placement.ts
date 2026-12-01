@@ -69,6 +69,11 @@ const info = await check('ビルド情報と対象環境', async () => {
 for (const route of ['ar/place/', 'viewer/']) await check(`${route} の実際のHTML`, async () => {
   if (!(await get(route)).includes('id="placement"')) throw new Error('水門ページではありません。');
 });
+await check('宮古の現地ARの公開ページと入口', async () => {
+  if (!(await get('ar/onsite/')).includes('<title>閉伊川水門の現地AR') || !(await get('./')).includes('/ar/onsite/')) {
+    throw new Error('現地ARまたはトップページの入口が見つかりません。');
+  }
+});
 await check('平面ARのサイズ設定', async () => validatePlacementConfig(JSON.parse(await get('config/placement.json'))));
 for (const id of expected === 'demo' ? ['heigawa-suimon', 'lab-chiiki2'] : ['heigawa-suimon']) {
   await check(`${id} の設定とGLB`, async () => {

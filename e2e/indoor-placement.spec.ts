@@ -16,15 +16,16 @@ test.use({
 });
 
 for (const method of ['locar', 'arjs', 'deviceorientation']) {
-  for (const placement of ['indoor', 'campus']) {
+  for (const placement of (method === 'deviceorientation' ? ['indoor', 'campus', 'miyako'] : ['indoor', 'campus'])) {
     test(`@webgl 固定地点で実GLBが描画され、回転と歩行で視点が変わる ${method} ${placement}`, async ({ page, context }) => {
       test.setTimeout(60000);
       const indoor = placement === 'indoor';
-      const latitude = indoor ? 35 : 39.80248362825951 - 25 / 111319.49;
-      const longitude = indoor ? 139 : 141.13550924026444;
-      await context.setGeolocation({ latitude, longitude, accuracy: 0.5 });
-      await page.addInitScript(() => {
-        window.indoorTestAlpha = 0;
+      const miyako = placement === 'miyako';
+      const latitude = indoor ? 35 : miyako ? 39.63925953 - 100 / 111319.49 : 39.80248362825951 - 25 / 111319.49;
+      const longitude = indoor ? 139 : miyako ? 141.96414244 : 141.13550924026444;
+      await context.setGeolocation({ latitude, longitude, accuracy: miyako ? 60 : 0.5 });
+      await page.addInitScript((initialHeading) => {
+        window.indoorTestAlpha = initialHeading;
         setInterval(() => {
           for (const type of ['deviceorientationabsolute', 'deviceorientation']) {
             window.dispatchEvent(new DeviceOrientationEvent(type, { absolute: true, alpha: window.indoorTestAlpha, beta: 90, gamma: 0 }));
@@ -56,19 +57,29 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
               screenX: pixel.x, screenY: pixel.y, depth: pixel.z, draws };
           };
         });
-      });
+      }, miyako ? 25 : 0);
       await page.route('https://tile.openstreetmap.org/**', route => route.abort());
       const base = process.env.DEPLOY_TARGET === 'gh-pages' ? '/ARv2' : '';
-      await page.goto(base + '/lab/compare/');
-      if (indoor) {
+      if (miyako) {
+        await page.goto(base + '/ar/onsite/?loc=lab-chiiki2&lat=35&lon=139&placement=indoor&debug=1');
+        await expect(page.getByRole('heading', { name: '宮古市・閉伊川水門の現地AR' })).toBeVisible();
+      } else if (indoor) {
+        await page.goto(base + '/lab/compare/');
         await page.getByRole('button', { name: 'この向きに検証地点を固定' }).click();
         await page.locator(`#indoor-methods a[href*="/${method}/"]`).click();
       } else {
+        await page.goto(base + '/lab/compare/');
         await page.getByText('この地点に閉伊川水門のモデルを配置').click();
         await page.locator(`details a[href*="/${method}/"]`).click();
       }
       await page.getByRole('button', { name: /ARを開始|開始する/ }).click();
       if (!indoor && method === 'deviceorientation') {
+        if (miyako) {
+          await expect(page.getByText(/GPS精度: 60.0 m/)).toBeVisible();
+          await expect(page.getByRole('button', { name: '位置合わせを開始' })).toHaveCount(0);
+          await context.setGeolocation({ latitude, longitude, accuracy: 0.5 });
+          await expect(page.getByText(/距離: 100 m/)).toBeVisible({ timeout: 25000 });
+        }
         await page.getByRole('button', { name: '位置合わせを開始' }).click();
         await page.locator('#align-touch-layer').tap();
         await expect(page.getByRole('button', { name: '合わせ直す' })).toBeVisible();
@@ -79,9 +90,9 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
       expect(Math.abs(start.screenX)).toBeLessThan(1);
       expect(Math.abs(start.screenY)).toBeLessThan(1);
       expect(Math.abs(start.depth)).toBeLessThan(1);
-      await page.evaluate(() => { window.indoorTestAlpha = 315; });
+      await page.evaluate(() => { window.indoorTestAlpha = (window.indoorTestAlpha + 315) % 360; });
       await expect.poll(async () => Math.abs((await pose())!.screenX - start.screenX)).toBeGreaterThan(0.5);
-      await page.evaluate(() => { window.indoorTestAlpha = 0; });
+      await page.evaluate(() => { window.indoorTestAlpha = (window.indoorTestAlpha + 45) % 360; });
       await context.setGeolocation({ latitude, longitude: longitude + 3 / (111319.49 * Math.cos(latitude * Math.PI / 180)), accuracy: 0.5 });
       await expect.poll(async () => (await pose())!.cameraX - start.cameraX).toBeGreaterThan(1.5);
       const moved = (await pose())!;
@@ -89,6 +100,14 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
       expect(moved.x).toBeCloseTo(start.x, 4);
       expect(moved.z).toBeCloseTo(start.z, 4);
       expect(await page.evaluate(() => innerWidth)).toBe(390);
+      if (miyako) {
+        // mon3のローカル中心を実寸・方位で変換した位置。5m縮小や逆向きの配信も検出する。
+        expect(start.x).toBeCloseTo(-0.54, 0);
+        expect(start.z).toBeCloseTo(-120.5, 0);
+        await page.getByRole('link', { name: '体験メニュー' }).click();
+        await expect(page).toHaveURL(/#menu$/);
+        return;
+      }
       await page.getByRole('link', { name: '方式を選び直す' }).click();
       if (indoor) {
         await expect(page.locator('#indoor-methods')).toBeVisible();

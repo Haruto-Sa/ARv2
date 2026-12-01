@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export interface PlacementConfig {
+  displayYawDeg?: number;
   targetWidthMeters: number;
   minWidthMeters: number;
   maxWidthMeters: number;
@@ -11,6 +12,7 @@ export interface PlacementConfig {
 export function validatePlacementConfig(value: PlacementConfig): PlacementConfig {
   const { targetWidthMeters, minWidthMeters, maxWidthMeters, horizontalNormalThreshold } = value;
   if (![targetWidthMeters, minWidthMeters, maxWidthMeters, horizontalNormalThreshold].every(Number.isFinite)
+    || (value.displayYawDeg !== undefined && !Number.isFinite(value.displayYawDeg))
     || minWidthMeters <= 0 || minWidthMeters > targetWidthMeters || targetWidthMeters > maxWidthMeters
     || horizontalNormalThreshold <= 0 || horizontalNormalThreshold > 1) {
     throw new Error('配置サイズの設定が不正です。');

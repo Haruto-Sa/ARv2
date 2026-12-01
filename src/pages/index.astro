@@ -6,15 +6,15 @@ import { withBase } from '../lib/paths';
 // 開発者向けの比較ページ・検証用地点・デバッグUIは公開版に出さない(docs/ar-spec.md §6)。
 // ユーザー指定の6要素(現地AR・平面AR・水門3Dシミュレーション・小本川流木捕捉工シミュレーション・
 // Matterport・360度動画)は追加・削除せずそのまま維持する。
-// 現地AR(実物大を実際の水門に重ねるAR)は、まだ採用方式が未確定で /ar/onsite が未実装のため soon。
 // 「水門3Dシミュレーション」(/heigawa/)と「小本川流木捕捉工シミュレーション」(/unity/)は
 // 別々のUnity WebGLビルドで、別々の体験として扱う(過去に1つに混同されていた)。
 const experiences = [
   {
     icon: '📍',
     title: '現地AR',
-    description: '実物大の水門モデルを、実際の水門の前で重ねて表示します。採用方式を検証中です。',
-    status: 'soon' as const,
+    description: '宮古市の閉伊川水門で、実物の輪郭に水門モデルを重ねて観察します。',
+    status: 'active' as const,
+    href: withBase('/ar/onsite/'),
   },
   {
     icon: '🧩',
@@ -242,9 +242,15 @@ const steps = [
           latlngs.push([lat, lon]);
           const icon = loc.icon || (isVerification ? '📍' : '🚪');
           const color = isVerification ? VERIFICATION_PIN_COLOR : loc.color || DEFAULT_PIN_COLOR;
-          L.marker([lat, lon], { icon: pinIcon(color) })
-            .addTo(map)
-            .bindPopup(`${icon} ${loc.name}`);
+          const popup = document.createElement('div');
+          popup.textContent = `${icon} ${loc.name}`;
+          if (loc.id === 'heigawa-suimon') {
+            const link = document.createElement('a');
+            link.href = withBase('/ar/onsite/');
+            link.textContent = '現地ARを開く';
+            popup.append(document.createElement('br'), link);
+          }
+          L.marker([lat, lon], { icon: pinIcon(color) }).addTo(map).bindPopup(popup);
         }
         if (latlngs.length) {
           map.fitBounds(latlngs, { padding: [20, 20], maxZoom: 15 });

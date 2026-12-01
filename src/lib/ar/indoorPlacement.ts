@@ -122,7 +122,7 @@ export async function loadComparisonLocation() {
   if (config.id === 'lab-chiiki2' && params.get('model') === 'gate') {
     const gate = await loadLocationConfig(withBase('/config/locations/heigawa-suimon.json'));
     config = { ...config, modelPath: gate.config.modelPath, scale: gate.config.scale,
-      targetHeightMeters: gate.config.targetHeightMeters, animation: gate.config.animation };
+      targetHeightMeters: 5, animation: gate.config.animation };
   }
   return { config: withIndoorPlacement(config), issues: result.issues };
 }

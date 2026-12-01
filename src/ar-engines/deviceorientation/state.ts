@@ -13,6 +13,7 @@ export type ArUiState = {
   stage: Stage;
   errorMessage: string;
   gpsAccuracy: number | null;
+  gpsAccuracyLimit: number;
   coarseDistance: number | null;
   coarseBearing: number | null;
   startAlignDisabled: boolean;
@@ -30,6 +31,7 @@ function initialState(): ArUiState {
     stage: 'intro',
     errorMessage: '',
     gpsAccuracy: null,
+    gpsAccuracyLimit: 30,
     coarseDistance: null,
     coarseBearing: null,
     startAlignDisabled: true,

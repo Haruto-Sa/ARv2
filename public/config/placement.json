@@ -1,4 +1,5 @@
 {
+  "displayYawDeg": 30,
   "targetWidthMeters": 0.2,
   "minWidthMeters": 0.1,
   "maxWidthMeters": 1,
