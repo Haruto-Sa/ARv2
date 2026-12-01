@@ -170,6 +170,9 @@ export function validateConfig(config: LocationConfig): string[] {
   if (!config.modelPath) {
     issues.push('modelPath が未入力です。');
   }
+  if (config.targetHeightMeters !== null && config.targetHeightMeters <= 0) {
+    issues.push('targetHeightMeters は正の数で指定してください。');
+  }
   if (config.targetHeightMeters === null && (config.scale === null || config.scale <= 0)) {
     issues.push('targetHeightMeters が null かつ scale が不正です。どちらかで大きさを指定してください。');
   }

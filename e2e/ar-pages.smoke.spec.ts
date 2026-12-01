@@ -5,6 +5,7 @@ import { test, expect } from '@playwright/test';
  * エラーなくマウントされるか」だけを軽く検証する。開始ボタンの文言はエンジンごとに
  * 異なる(「ARを開始」「開始する」等、多段階フローもある)ため、文言には依存しない。
  */
+const base = process.env.DEPLOY_TARGET === 'gh-pages' ? '/ARv2' : '';
 const arPages = ['/lab/ar/locar', '/lab/ar/arjs', '/lab/ar/deviceorientation', '/lab/ar/marker'];
 
 for (const path of arPages) {
@@ -15,16 +16,41 @@ for (const path of arPages) {
     });
     page.on('pageerror', (err) => errors.push(err.message));
 
-    const response = await page.goto(path);
+    const response = await page.goto(base + path);
     expect(response?.ok()).toBe(true);
     await expect(page.getByRole('button').first()).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
 
-test('/lab/compare links to all three location-AR patterns', async ({ page }) => {
-  await page.goto('/lab/compare');
-  await expect(page.locator('a[href="/lab/ar/locar"]')).toBeVisible();
-  await expect(page.locator('a[href="/lab/ar/arjs"]')).toBeVisible();
-  await expect(page.locator('a[href="/lab/ar/deviceorientation"]')).toBeVisible();
-});
+const sites = [
+  { id: 'heigawa-suimon', name: '閉伊川水門' },
+  { id: 'lab-chiiki2', name: '第二地域連携棟（検証用）' },
+];
+
+for (const site of sites) {
+  test(`比較地図から${site.name}の3方式が同じ地点設定を読む`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.context().grantPermissions(['accelerometer', 'gyroscope', 'magnetometer']);
+    await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
+    await page.goto(`${base}/lab/`);
+    await page.getByRole('link', { name: 'ロケーションAR 3方式比較' }).click();
+    await page.getByRole('button', { name: site.name, exact: true }).click();
+    const links = page.getByRole('region', { name: site.name });
+
+    for (const method of ['locar', 'arjs', 'deviceorientation']) {
+      const path = `${base}/lab/ar/${method}/?loc=${site.id}`;
+      const response = page.waitForResponse(`**${base}/config/locations/${site.id}.json`);
+      await links.locator(`a[href="${path}"]`).click();
+      await expect(page).toHaveURL((url) => url.pathname + url.search === path);
+      const start = page.getByRole('button', { name: /ARを開始|開始する/ });
+      await expect(start).toBeEnabled();
+      if (method === 'deviceorientation') await start.click();
+      const config = await response;
+      expect(config.ok()).toBe(true);
+      expect((await config.json()).id).toBe(site.id);
+      await page.goBack();
+      await expect(links).toBeInViewport();
+    }
+  });
+}

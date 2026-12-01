@@ -1,4 +1,5 @@
 ---
+import { withBase } from '../../../lib/paths';
 import ArPageLayout from '../../../layouts/ArPageLayout.astro';
 import StagePanels from '../../../ar-engines/deviceorientation/components/StagePanels.svelte';
 import TrackingBanner from '../../../ar-engines/deviceorientation/components/TrackingBanner.svelte';
@@ -8,7 +9,7 @@ import DebugOverlay from '../../../ar-engines/deviceorientation/components/Debug
 <ArPageLayout title="水門 AR(Pattern C: DeviceOrientation)">
   <header class="top-bar">
     <div class="top-title">オンサイトAR — 水門(Pattern C)</div>
-    <a class="chip" href="/">← ホーム</a>
+    <a class="chip" href={withBase('/')}>← ホーム</a>
   </header>
 
   <!--
