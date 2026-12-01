@@ -7,7 +7,9 @@ declare global {
 }
 
 test.use({
-  viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  // Playwright は screen の縦横から端末の回転角を決める。縦持ちでの水平回転を検証する。
+  screen: { width: 390, height: 844 }, viewport: { width: 390, height: 844 },
+  isMobile: true, hasTouch: true,
   userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/136.0 Mobile Safari/537.36',
   permissions: ['geolocation', 'camera', 'accelerometer', 'gyroscope', 'magnetometer'],
   launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
