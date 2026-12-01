@@ -5,7 +5,7 @@
 // モデルの transform は呼び出し側(main.ts)が設定ファイルから決める。
 
 import * as THREE from 'three';
-import * as LocAR from 'locar';
+import { DeviceOrientationControls, LocAR, Webcam } from 'locar';
 import { calcDistanceMeters, siteProjection } from '../../lib/geo/geodesy';
 
 export type LatLon = {
@@ -53,9 +53,9 @@ export class LocationScene {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
-  private locationBased: LocAR.LocationBased | null = null;
-  private webcam: LocAR.Webcam | null = null;
-  private deviceControls: LocAR.DeviceOrientationControls | null = null;
+  private locationBased: LocAR | null = null;
+  private webcam: Webcam | null = null;
+  private deviceControls: DeviceOrientationControls | null = null;
   private videoElement: HTMLVideoElement | null;
   private pendingAdds: PendingPlacement[] = [];
   private animationFrameId = 0;
@@ -132,7 +132,7 @@ export class LocationScene {
 
     const facingMode = options.facingMode ?? 'environment';
     const videoSelector = this.videoElement ? `#${this.videoElement.id}` : undefined;
-    this.webcam = new LocAR.Webcam({ video: { facingMode } }, videoSelector);
+    this.webcam = new Webcam({ video: { facingMode } }, videoSelector);
     if (this.webcam.on) {
       this.webcam.on('webcamstarted', () => {
         if (this.videoElement) {
@@ -151,16 +151,14 @@ export class LocationScene {
       });
     }
 
-    this.locationBased = new LocAR.LocationBased(this.scene, this.camera, {
+    this.locationBased = new LocAR(this.scene, this.camera, {
       gpsMinDistance: this.gpsMinDistance,
       gpsMinAccuracy: this.gpsMinAccuracy,
     });
-    this.locationBased.setProjection(Object.assign(
-      new LocAR.SphMercProjection(), siteProjection(options.site.latitude, options.site.longitude)
-    ));
+    this.locationBased.setProjection(siteProjection(options.site.latitude, options.site.longitude));
     this.startGeolocationWatch();
 
-    this.deviceControls = new LocAR.DeviceOrientationControls(this.camera, {
+    this.deviceControls = new DeviceOrientationControls(this.camera, {
       enablePermissionDialog: false,
     });
     this.deviceControls.init();
