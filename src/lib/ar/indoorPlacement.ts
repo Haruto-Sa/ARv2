@@ -121,7 +121,8 @@ export async function loadComparisonLocation() {
   let config = applyLatLonOverride(result.config, params);
   if (config.id === 'lab-chiiki2' && params.get('model') === 'gate') {
     const gate = await loadLocationConfig(withBase('/config/locations/heigawa-suimon.json'));
-    config = { ...config, modelPath: gate.config.modelPath, scale: gate.config.scale,
+    // 学内の水門は高さ5 mで比較する。現地モデルの原寸倍率は引き継がない。
+    config = { ...config, modelPath: gate.config.modelPath, scale: 1,
       targetHeightMeters: 5, animation: gate.config.animation };
   }
   return { config: withIndoorPlacement(config), issues: result.issues };
