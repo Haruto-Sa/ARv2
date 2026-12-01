@@ -9,6 +9,10 @@
 ## 検証（2026-12-01）
 
 - Node 22.23.4。高さ0と−2の回帰テストは修正前に2件失敗。修正後の `npm test` は73件成功、`npm run validate-config` は2地点成功。型検査はエラー0、既存のAstroヒント3件とSvelte設定警告1件あり。
-- `npm run test:e2e -- e2e/ar-pages.smoke.spec.ts --project=ui --workers=2`。ルート配信と `DEPLOY_TARGET=gh-pages`（`/ARv2/`）のそれぞれで、Chromiumの導入画面4件と2地点の比較2件が成功。幅390pxで地図の地点を選び、リンクを順に開いて各方式が取得したJSONのIDを確認した。Cの開始時はブラウザのモーション権限を付与。地図タイルはテスト中に遮断した。
+- `npm run test:e2e -- e2e/ar-pages.smoke.spec.ts --project=ui --workers=2`。ルート配信と `DEPLOY_TARGET=gh-pages`（`/ARv2/`）のそれぞれで、Chromiumの導入画面4件と地点別の比較2件が成功。幅390pxで地図の地点を選び、リンクを順に開いて各方式が取得したJSONのIDを確認した。Cの開始時はブラウザのモーション権限を付与。地図タイルはテスト中に遮断した。
+
+- `npm run codex-review -- --base origin/main --round 1` は実装コミット `a439477` で pass。CLIの既定モデルは利用できなかったため、アカウントで利用可能な GPT-6.1 Terra を指定した。両方の本番用ビルドに成功し、最後の成果物で `scripts/assert-no-lab.sh` と学内の設定・モデルの除外も確認した。
+
+iPhoneでの入口は検証版の `/lab/compare/#lab-chiiki2`。[開発手順](../development.md)のHTTPS接続を使う。
 
 [元の刷新PR #2](https://github.com/Haruto-Sa/ARv2/pull/2) にはCI成功とStage2のpassが記録されている。マージ履歴はあるが、GitHubの承認レビュー記録はない。実機では第二地域連携棟で同じ基準点から3方式を試し、30m地点のずれ、60秒静止時のドリフト、20m往復時のずれ、起動時間を[配置検証の記録](../eval/placement-run-template.md)に記入する。今回のブラウザ試験ではこれらを測定しておらず、本番方式の採用は未決。
