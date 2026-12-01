@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  siteProjection,
   calcBearing,
   calcDistanceMeters,
   latLonToEastNorth,
@@ -94,4 +95,14 @@ describe('normalizeDeg180 / normalizeDeg360', () => {
     expect(normalizeDeg180(10 - 350)).toBe(20);
     expect(normalizeDeg180(350 - 10)).toBe(-20);
   });
+});
+
+
+it('地点付近の東北の距離を実寸で往復変換する（日付変更線を含む）', () => {
+  const projection = siteProjection(39.8, 179.99999);
+  const [lon, lat] = projection.unproject([4, 3]);
+  expect(lon).toBeLessThan(0);
+  const [east, north] = projection.project(lon, lat);
+  expect(east).toBeCloseTo(4, 5);
+  expect(north).toBeCloseTo(3, 5);
 });

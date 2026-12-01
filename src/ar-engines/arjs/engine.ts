@@ -6,6 +6,7 @@
 // engine.ts 相当の役割を担う。controller.ts からのみ呼ばれる。
 
 import * as THREE from 'three';
+import { siteProjection } from '../../lib/geo/geodesy';
 import { normalizeIntoOrigin } from '../../lib/model/normalizeModel';
 import { reportTargetDirection } from '../../lib/ar/indoorPlacement';
 import { withBase } from '../../lib/paths';
@@ -50,6 +51,11 @@ export function mountScene(config: LocationConfig): void {
 
   const camera = document.createElement('a-camera') as any;
   camera.setAttribute('gps-new-camera', `initialPositionAsOrigin: true; gpsMinDistance: ${config.smoothing.ignoreSmallGpsMovementMeters}; positionMinAccuracy: ${config.smoothing.gpsMinAccuracy}`);
+  camera.addEventListener('componentinitialized', (event: CustomEvent) => {
+    if (event.detail.name === 'gps-new-camera') {
+      camera.components['gps-new-camera'].threeLoc.setProjection(siteProjection(config.latitude!, config.longitude!));
+    }
+  });
   scene.appendChild(camera);
 
   const entity = document.createElement('a-entity') as any;

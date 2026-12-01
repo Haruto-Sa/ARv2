@@ -114,6 +114,7 @@ function buildAR(config: LocationConfig): void {
   }));
 
   scene = new LocationScene({
+    site: { latitude: config.latitude!, longitude: config.longitude! },
     gpsMinDistance: config.smoothing.ignoreSmallGpsMovementMeters,
     gpsMinAccuracy: config.smoothing.gpsMinAccuracy,
     localHeight: config.altitudeReference === 'local-ground',

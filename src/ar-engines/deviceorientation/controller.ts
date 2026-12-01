@@ -129,6 +129,7 @@ async function loadTarget(): Promise<void> {
 
 function startLocationScene(config: LocationConfig): void {
   const s = new LocationScene({
+    site: { latitude: config.latitude!, longitude: config.longitude! },
     gpsMinDistance: config.smoothing.ignoreSmallGpsMovementMeters,
     gpsMinAccuracy: isIndoorPlacement() ? config.smoothing.gpsMinAccuracy : GPS_READY_ACCURACY_METERS,
     localHeight: config.altitudeReference === 'local-ground',

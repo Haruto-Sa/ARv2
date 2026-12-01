@@ -83,6 +83,7 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
       await context.setGeolocation({ latitude, longitude: longitude + 3 / (111319.49 * Math.cos(latitude * Math.PI / 180)), accuracy: 0.5 });
       await expect.poll(async () => (await pose())!.cameraX - start.cameraX).toBeGreaterThan(1.5);
       const moved = (await pose())!;
+      expect(Math.hypot(moved.cameraX - start.cameraX, moved.cameraZ - start.cameraZ)).toBeCloseTo(3, 1);
       expect(moved.x).toBeCloseTo(start.x, 4);
       expect(moved.z).toBeCloseTo(start.z, 4);
       expect(await page.evaluate(() => innerWidth)).toBe(390);

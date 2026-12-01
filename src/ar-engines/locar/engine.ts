@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import * as LocAR from 'locar';
-import { calcDistanceMeters } from '../../lib/geo/geodesy';
+import { calcDistanceMeters, siteProjection } from '../../lib/geo/geodesy';
 
 export type LatLon = {
   lat: number;
@@ -39,6 +39,7 @@ type GpsSample = {
 };
 
 export type LocationSceneOptions = {
+  site: { latitude: number; longitude: number };
   gpsMinDistance?: number;
   gpsMinAccuracy?: number;
   localHeight?: boolean;
@@ -85,7 +86,7 @@ export class LocationScene {
   private touchPrevX = 0;
   private touchPrevY = 0;
 
-  constructor(options: LocationSceneOptions = {}) {
+  constructor(options: LocationSceneOptions) {
     this.localHeight = options.localHeight ?? false;
     this.gpsMinDistance = options.gpsMinDistance ?? 3;
     this.gpsMinAccuracy = options.gpsMinAccuracy ?? 60;
@@ -154,6 +155,9 @@ export class LocationScene {
       gpsMinDistance: this.gpsMinDistance,
       gpsMinAccuracy: this.gpsMinAccuracy,
     });
+    this.locationBased.setProjection(Object.assign(
+      new LocAR.SphMercProjection(), siteProjection(options.site.latitude, options.site.longitude)
+    ));
     this.startGeolocationWatch();
 
     this.deviceControls = new LocAR.DeviceOrientationControls(this.camera, {
