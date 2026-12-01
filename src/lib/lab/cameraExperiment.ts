@@ -89,7 +89,14 @@ function refreshView() {
     if ((fit && !sameView(fit.view, current)) || (sample && !sameView(sample.view, current))) invalidate();
   } catch { invalidate(); }
 }
-window.addEventListener('resize', refreshView);
+function syncViewport() {
+  // On mobile the CSS large viewport (100vh) can extend behind the browser toolbar.
+  document.documentElement.style.setProperty('--lab-camera-width', innerWidth + 'px');
+  document.documentElement.style.setProperty('--lab-camera-height', innerHeight + 'px');
+  refreshView();
+}
+syncViewport();
+window.addEventListener('resize', syncViewport);
 // A change of lens/zoom need not resize the viewport.
 const viewTimer = window.setInterval(refreshView, 750);
 window.addEventListener('pagehide', event => {

@@ -15,6 +15,14 @@ describe('camera field experiment', () => {
     expect(widthErrorPercent(otherSpan, 29.7, 180, view.height, 40)).toBeGreaterThan(0);
   });
 
+  it('counts a bad measurement against calibration on a nominal 60 degree camera', () => {
+    const measuredSpan = focalPixels(view.height, 60) * 30 / 100;
+    const { fov } = measureWidth({x: 40,y: 200}, {x: 40 + measuredSpan,y: 200}, 30, 110, view);
+    const checkSpan = focalPixels(view.height, 60) * 30 / 160;
+    expect(widthErrorPercent(checkSpan, 30, 160, view.height, baselineFov)).toBeCloseTo(0);
+    expect(widthErrorPercent(checkSpan, 30, 160, view.height, fov)).toBeCloseTo(10);
+  });
+
   it('rejects reversed, tiny or sloping edges and invalid physical lengths', () => {
     const left = {x: 50, y: 250};
     for (const right of [{x: 20,y: 250}, {x: 55,y: 250}, {x: 200,y: 310}]) {

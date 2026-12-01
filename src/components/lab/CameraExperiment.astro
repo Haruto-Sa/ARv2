@@ -49,6 +49,9 @@ const { cameraOnly = false }: {cameraOnly?: boolean} = Astro.props;
   import '../../lib/lab/cameraExperiment';
 </script>
 <style>
+  :global(body > .locar-video-feed), :global(body > canvas[aria-hidden="true"]) {
+    width: var(--lab-camera-width, 100vw) !important; height: var(--lab-camera-height, 100dvh) !important;
+  }
   #lens-open { position: fixed; z-index: 15001; top: max(8px, env(safe-area-inset-top)); left: 8px; }
   #lens-open:has(+ #lens-access) { position: static; }
   #lens-gps { position: fixed; left: 8px; right: 8px; bottom: 6.2rem; z-index: 12001; margin: 0 auto; max-width: 30rem;
@@ -68,7 +71,7 @@ const { cameraOnly = false }: {cameraOnly?: boolean} = Astro.props;
   button, fieldset { margin: .35rem .2rem .1rem 0; }
   #lens-history { padding-left: 1.5rem; max-height: 7rem; overflow: auto; }
   #lens-dialog:has(#lens-picker:not([hidden])) { width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; padding: .6rem; }
-  #lens-dialog:has(#lens-aim:not([hidden])) { width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; padding: 0; border: 0; border-radius: 0; }
+  #lens-dialog:has(#lens-aim:not([hidden])) { width: var(--lab-camera-width); height: var(--lab-camera-height); max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; }
   #lens-aim:not([hidden]) { position: absolute; inset: 0; background: #142934; }
   #lens-live { width: 100%; height: 100%; object-fit: cover; }
   #lens-aim p, #lens-aim div { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; }
