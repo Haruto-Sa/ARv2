@@ -11,4 +11,6 @@
 
 12月2日のローカル確認はNode 22、`npm run check`、`npm test`（79件）、`npm run validate-config`（2地点）、`CI=1 npm run test:e2e`（56件）。E2Eには模擬カメラ・GPS・姿勢を使う。2種類の配信パス、公開ビルドのモデル・地点設定・検証ルート除外はCIの `verify-placement` と `assert-no-lab.sh` で確認する。
 
+メニューの自動送りが2 pxで停止した試行があり、1フレームの移動量が整数に丸められて消える処理を修正した。毎秒24 pxという既存の速度を保ち、1 px未満の移動を次のフレームに繰り越す。
+
 宮古のスマートフォンでの許可ダイアログ、実際の建造物との水平・高さのずれ、屋外での追従性能は未計測。[現地での測定方法](../placement-verification.md)・[継続中のIssue #1](https://github.com/Haruto-Sa/ARv2/issues/1)

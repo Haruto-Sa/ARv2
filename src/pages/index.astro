@@ -444,12 +444,19 @@ const steps = [
       flow.addEventListener('dragstart', (e) => e.preventDefault());
 
       if (!prefersReducedMotion) {
+        // scrollLeftを整数に丸める端末でも、60 Hzでの1フレーム約0.4pxを失わない。
+        let fractionalPixels = 0;
         const tick = (now: number) => {
           const dt = Math.min(80, now - last);
           last = now;
           if (!paused && !dragging) {
-            flow!.scrollLeft += (AUTO_SPEED * dt) / 1000;
-            wrapScroll();
+            fractionalPixels += AUTO_SPEED * Math.max(0, dt) / 1000;
+            const pixels = Math.floor(fractionalPixels);
+            if (pixels > 0) {
+              fractionalPixels -= pixels;
+              flow!.scrollLeft += pixels;
+              wrapScroll();
+            }
           }
           requestAnimationFrame(tick);
         };
