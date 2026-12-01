@@ -1,85 +1,119 @@
 ---
-// 開発者専用の比較ランチャー。nav・index.astro からはリンクしない(直URLのみ)。
-//
-// 3方式を同一ページ内に同時マウントする「本当の並列比較」は意図的に採用していない:
-// スマホ1台での複数 getUserMedia カメラストリーム + 複数 WebGL コンテキストの
-// 同時実行は実機で不安定になりやすく、各パターンの main.ts も「ページごとに
-// 一度だけ起動する」設計(パターン間 import 禁止の独立性とも矛盾する)。
-// 代わりに、同じ地点で3方式のページを素早く切り替えて実機比較するための
-// ランチャーとする。
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { normalizeConfig } from '../../lib/config/locationConfig';
+import { withBase } from '../../lib/paths';
 
+const configDir = join(process.cwd(), 'public/config/locations');
+// 現地比較の対象は公開地図の掲載状況から独立させる。
+const sites = ['heigawa-suimon', 'lab-chiiki2'].map((id) =>
+  normalizeConfig(JSON.parse(readFileSync(join(configDir, id + '.json'), 'utf8')))
+);
 const patterns = [
-  { id: 'locar', title: 'Pattern A: LocAR', href: '/lab/ar/locar', debugNote: 'デバッグ表示は locations/<id>.json の debug:true で有効化' },
-  {
-    id: 'deviceorientation',
-    title: 'Pattern C: DeviceOrientation',
-    href: '/lab/ar/deviceorientation',
-    debugNote: 'URLに ?debug=1 を付けるとオーバーレイ表示',
-  },
-  { id: 'arjs', title: 'Pattern B: AR.js', href: '/lab/ar/arjs', debugNote: 'デバッグオーバーレイ未実装' },
+  { id: 'locar', name: 'A · LocAR' },
+  { id: 'arjs', name: 'B · AR.js' },
+  { id: 'deviceorientation', name: 'C · DeviceOrientation' },
 ];
 ---
 
-<BaseLayout title="AR方式比較ランチャー(dev)" noindex>
-  <div class="wrap">
-    <h1>AR方式 比較ランチャー(開発者用)</h1>
-    <p class="lead">
-      同じ場所に立ったまま、下のリンクで各パターンのページへ素早く切り替えて実機比較してください。
-      3方式を1ページに同時マウントする方式は、スマホ1台での複数カメラストリーム/WebGLコンテキストの
-      同時実行が不安定なため採用していません。
-    </p>
-
-    <ul class="list">
-      {
-        patterns.map((p) => (
-          <li>
-            <a href={p.href}>{p.title}</a>
-            <span class="note">{p.debugNote}</span>
-          </li>
-        ))
-      }
-    </ul>
-
-    <p class="note"><a href="/lab/">← lab トップへ</a> ・ <a href="/">ホームへ戻る</a></p>
-  </div>
+<BaseLayout title="現地ARの3方式比較" noindex>
+  <main class="wrap">
+    <h1>現地ARの3方式比較</h1>
+    <p>地図か一覧から検証地点を選び、同じ立ち位置で各方式を順番に試してください。</p>
+    <section aria-labelledby="indoor-title">
+      <h2 id="indoor-title">屋内で水門を配置する</h2>
+      <p>背面カメラを目の前の壁に水平に向けてください。現在地からその方向に4m進んだ地点に、高さ35cmの水門を置きます。固定地点はこのタブで15分間、3方式で共有します。</p>
+      <button type="button" id="place-indoor">この向きに検証地点を固定</button>
+      <button type="button" id="clear-indoor" hidden>固定を解除</button>
+      <p id="indoor-status" role="status"></p>
+      <ul id="indoor-methods" hidden>
+        {patterns.map((p) => <li><a href={withBase(`/lab/ar/${p.id}/?loc=heigawa-suimon&placement=indoor`)}>{p.name}</a></li>)}
+      </ul>
+    </section>
+    <div id="comparison-map" aria-label="検証地点の地図"></div>
+    {sites.map((site) => (
+      <section id={site.id} aria-labelledby={`title-${site.id}`} tabindex="-1"
+        data-lat={site.latitude} data-lon={site.longitude}>
+        <h2 id={`title-${site.id}`}>{site.name}</h2>
+        <ul>
+          {patterns.map((pattern) => (
+            <li><a href={withBase(`/lab/ar/${pattern.id}/?loc=${encodeURIComponent(site.id)}`)}>{pattern.name}</a></li>
+          ))}
+        </ul>
+        {site.id === 'lab-chiiki2' && <details>
+          <summary>この地点に閉伊川水門のモデルを配置</summary>
+          <ul>{patterns.map((p) => <li><a href={withBase(`/lab/ar/${p.id}/?loc=lab-chiiki2&model=gate`)}>{p.name}</a></li>)}</ul>
+        </details>}
+      </section>
+    ))}
+    <p><a href={withBase('/lab/')}>検証メニューへ戻る</a></p>
+  </main>
 </BaseLayout>
 
+<script>
+  import * as L from 'leaflet';
+  import 'leaflet/dist/leaflet.css';
+
+  import { captureIndoorAnchor, clearIndoorAnchor, readIndoorAnchor, type IndoorAnchor } from '../../lib/ar/indoorPlacement';
+
+  const place = document.querySelector<HTMLButtonElement>('#place-indoor')!;
+  const clear = document.querySelector<HTMLButtonElement>('#clear-indoor')!;
+  const status = document.querySelector<HTMLElement>('#indoor-status')!;
+  const methods = document.querySelector<HTMLElement>('#indoor-methods')!;
+  function show(anchor: IndoorAnchor | null) {
+    methods.hidden = clear.hidden = !anchor;
+    place.hidden = !!anchor;
+    status.textContent = anchor ? `固定しました。方位 ${Math.round(anchor.bearing)}°・測位精度 約${Math.ceil(anchor.accuracy)}m。` +
+      (anchor.accuracy >= 4 ? '測位の誤差が配置距離以上です。短い歩行でのずれは判定できません。' : '横へ移動してモデルと壁の位置関係を確認してください。') : '';
+  }
+  place.addEventListener('click', async () => {
+    place.disabled = true;
+    status.textContent = '現在地とカメラの方位を取得しています…';
+    try { show(await captureIndoorAnchor()); }
+    catch (error) { status.textContent = error instanceof Error ? error.message : String(error); }
+    finally { place.disabled = false; }
+  });
+  clear.addEventListener('click', () => { clearIndoorAnchor(); show(null); });
+  window.addEventListener('pageshow', () => show(readIndoorAnchor()));
+  show(readIndoorAnchor());
+
+  const map = L.map('comparison-map', { scrollWheelZoom: false });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  const bounds = L.latLngBounds([]);
+  for (const site of document.querySelectorAll<HTMLElement>('section[data-lat][data-lon]')) {
+    const point = L.latLng(Number(site.dataset.lat), Number(site.dataset.lon));
+    const name = site.querySelector('h2')!.textContent;
+    const icon = L.divIcon({ className: 'comparison-pin', iconSize: [24, 24] });
+    L.marker(point, { icon, title: name, alt: name }).addTo(map).on('click', () => {
+      location.hash = site.id;
+      site.focus();
+    });
+    bounds.extend(point);
+  }
+  if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 16 });
+</script>
+
 <style>
-  .wrap {
-    max-width: 640px;
-    margin: 0 auto;
-    padding: 32px 16px 64px;
+  .wrap { max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; }
+  h2 { font-size: 18px; }
+  #comparison-map { height: 240px; background: var(--bg-soft); }
+  :global(.comparison-pin) {
+    box-sizing: border-box;
+    border: 3px solid white;
+    border-radius: 50%;
+    background: #146596;
+    box-shadow: 0 1px 4px #314559;
   }
-  h1 {
-    font-size: 22px;
-    margin: 0 0 12px;
-  }
-  .lead {
-    opacity: 0.8;
-    line-height: 1.7;
-    font-size: 14px;
-  }
-  .list {
-    list-style: none;
-    padding: 0;
-    margin: 24px 0;
-  }
-  .list li {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--border-soft);
-  }
-  .list a {
-    color: var(--accent);
-    font-weight: 700;
-    text-decoration: none;
-    font-size: 16px;
-  }
-  .note {
-    font-size: 12px;
-    opacity: 0.65;
-  }
+  section { margin: 20px 0; padding: 8px 16px; background: var(--surface); }
+  section:target { outline: 2px solid var(--accent); }
+  [hidden] { display: none; }
+  button { min-height: 44px; padding: 0 12px; }
+  ul { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding: 0; }
+  a { color: var(--water); }
+  li a { display: inline-block; padding: 12px 0; }
 </style>

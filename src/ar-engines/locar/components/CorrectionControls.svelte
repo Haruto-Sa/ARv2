@@ -12,9 +12,9 @@
   ];
 </script>
 
-{#if $arState.config?.debug}
-  <div id="correction-ui">
-    <div class="title">補正(開発用) — 確定値はJSONへ転記</div>
+{#if $arState.started && $arState.config?.debug}
+  <details id="correction-ui">
+    <summary class="title">位置・回転・縮尺の補正</summary>
     {#each rows as row (row.key)}
       <div class="row">
         <span class="label">{row.label}</span>
@@ -24,7 +24,7 @@
     {/each}
     <button type="button" class="reset" onclick={resetCorrectionDelta}>リセット</button>
     <pre class="readout">{JSON.stringify($arState.delta, null, 1)}</pre>
-  </div>
+  </details>
 {/if}
 
 <style>
@@ -38,7 +38,8 @@
     background: rgba(10, 10, 20, 0.78);
     color: #eee;
     font: 12px/1.4 system-ui, monospace;
-    min-width: 188px;
+    max-height: 70dvh;
+    overflow: auto;
   }
   .title {
     font-weight: 600;

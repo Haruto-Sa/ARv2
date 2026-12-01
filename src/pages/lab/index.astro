@@ -1,5 +1,6 @@
 ---
 // 検証用ページの一覧(開発者向け)。本番ビルドには含めない(docs/ar-spec.md §3.1)。
+import { withBase } from '../../lib/paths';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 
 const pages = [
@@ -24,13 +25,13 @@ const pages = [
       {
         pages.map((p) => (
           <li>
-            <a href={p.href}>{p.title}</a>
+            <a href={withBase(p.href)}>{p.title}</a>
             <span class="note">{p.note}</span>
           </li>
         ))
       }
     </ul>
-    <p class="note"><a href="/">← ホームへ戻る</a></p>
+    <p class="note"><a href={withBase('/')}>← ホームへ戻る</a></p>
   </div>
 </BaseLayout>
 

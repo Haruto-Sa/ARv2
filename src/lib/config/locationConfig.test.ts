@@ -49,6 +49,10 @@ describe('validateConfig', () => {
     expect(validateConfig(config).some((i) => i.includes('併用'))).toBe(true);
   });
 
+  it.each([0, -2])('高さ %s m のモデルをCIで拒否する', (targetHeightMeters) => {
+    expect(validateConfig({ ...base, targetHeightMeters })).toContain('targetHeightMeters は正の数で指定してください。');
+  });
+
   it('targetHeightMeters が null で scale が不正なら検出する', () => {
     const config = { ...base, targetHeightMeters: null, scale: 0 };
     expect(validateConfig(config).some((i) => i.includes('scale が不正'))).toBe(true);

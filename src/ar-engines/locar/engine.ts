@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import * as LocAR from 'locar';
-import { calcDistanceMeters } from '../../lib/geo/geodesy';
+import { calcDistanceMeters, siteProjection } from '../../lib/geo/geodesy';
 
 export type LatLon = {
   lat: number;
@@ -18,8 +18,6 @@ const ORIENTATION_WATCHDOG_MS = 5000;
 const TOUCH_SENSITIVITY = 0.004;
 const PITCH_LIMIT = Math.PI * 0.45;
 const GPS_SMOOTHING_WINDOW = 8;
-const GPS_INITIAL_SAMPLE_COUNT = 3;
-const GPS_ACCEPT_ACCURACY_MULTIPLIER = 1.5;
 const GPS_POSITION_DEADBAND_METERS = 1.5;
 const GPS_ACCURACY_IMPROVEMENT_METERS = 8;
 const GPS_DYNAMIC_DEADBAND_ACCURACY_FACTOR = 0.5;
@@ -41,8 +39,10 @@ type GpsSample = {
 };
 
 export type LocationSceneOptions = {
+  site: { latitude: number; longitude: number };
   gpsMinDistance?: number;
   gpsMinAccuracy?: number;
+  localHeight?: boolean;
   videoElementId?: string;
   facingMode?: 'environment' | 'user';
 };
@@ -65,6 +65,7 @@ export class LocationScene {
   private readonly handleBeforeUnload = () => this.dispose();
   private readonly gpsMinDistance: number;
   private readonly gpsMinAccuracy: number;
+  private readonly localHeight: boolean;
   private geolocationWatchId: number | null = null;
   private gpsCallbacks: Array<(pos: { latitude: number; longitude: number; accuracy: number; altitude: number | null }) => void> = [];
   private webcamStatusCallbacks: Array<(status: { ok: boolean; code?: string; message?: string }) => void> = [];
@@ -85,7 +86,8 @@ export class LocationScene {
   private touchPrevX = 0;
   private touchPrevY = 0;
 
-  constructor(options: LocationSceneOptions = {}) {
+  constructor(options: LocationSceneOptions) {
+    this.localHeight = options.localHeight ?? false;
     this.gpsMinDistance = options.gpsMinDistance ?? 3;
     this.gpsMinAccuracy = options.gpsMinAccuracy ?? 60;
 
@@ -153,6 +155,9 @@ export class LocationScene {
       gpsMinDistance: this.gpsMinDistance,
       gpsMinAccuracy: this.gpsMinAccuracy,
     });
+    this.locationBased.setProjection(Object.assign(
+      new LocAR.SphMercProjection(), siteProjection(options.site.latitude, options.site.longitude)
+    ));
     this.startGeolocationWatch();
 
     this.deviceControls = new LocAR.DeviceOrientationControls(this.camera, {
@@ -251,6 +256,11 @@ export class LocationScene {
         altitude:
           typeof coords.altitude === 'number' && Number.isFinite(coords.altitude) ? coords.altitude : null,
       };
+      if (!Number.isFinite(coords.accuracy) || coords.accuracy > this.gpsMinAccuracy) return;
+      const previous = this.lastInjectedGps;
+      if (previous && calcDistanceMeters(previous.latitude, previous.longitude, raw.latitude, raw.longitude) > previous.accuracy + raw.accuracy) {
+        this.gpsSamples = [];
+      }
       const data = this.smoothGps(raw);
       if (!this.shouldInjectGps(raw, data)) return;
       this.injectGps(data);
@@ -260,14 +270,7 @@ export class LocationScene {
   }
 
   private shouldInjectGps(raw: GpsSample, smoothed: GpsSample): boolean {
-    const allowedAccuracy = this.lastInjectedGps ? this.gpsMinAccuracy : this.gpsMinAccuracy * GPS_ACCEPT_ACCURACY_MULTIPLIER;
-    if (raw.accuracy > allowedAccuracy) {
-      return false;
-    }
-
-    if (!this.lastInjectedGps) {
-      return this.gpsSamples.length >= GPS_INITIAL_SAMPLE_COUNT;
-    }
+    if (!this.lastInjectedGps) return true;
 
     const moved = calcDistanceMeters(
       this.lastInjectedGps.latitude,
@@ -292,7 +295,7 @@ export class LocationScene {
     }
 
     this.flushPendingAdds();
-    this.updateCameraElevation(data.altitude);
+    if (!this.localHeight) this.updateCameraElevation(data.altitude);
 
     for (const cb of this.gpsCallbacks) {
       cb(data);

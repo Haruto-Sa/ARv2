@@ -80,3 +80,18 @@ export function normalizeDeg180(deg: number): number {
 export function normalizeDeg360(deg: number): number {
   return ((deg % 360) + 360) % 360;
 }
+
+/** 施設付近の水平距離をモデルと同じメートルに揃える。ARライブラリの引数順は経度、緯度。 */
+export function siteProjection(latitude: number, longitude: number) {
+  return {
+    project(lon: number, lat: number): [number, number] {
+      const { east, north } = latLonToEastNorth(latitude, 0, lat, normalizeDeg180(lon - longitude));
+      return [east, north];
+    },
+    unproject([east, north]: number[]): [number, number] {
+      const point = offsetLatLon(latitude, longitude, east, north);
+      return [normalizeDeg180(point.lon), point.lat];
+    },
+    getID: () => 'site-east-north-metres',
+  };
+}

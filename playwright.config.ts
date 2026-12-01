@@ -34,7 +34,7 @@ export default defineConfig({
     // 非空文字を設定してその自動バックグラウンド化を止め、Playwright配下の
     // 通常プロセスとして起動・終了を管理させる。
     command: `npm run build && npx astro preview --ignore-lock --port ${PORT}`,
-    url: `http://localhost:${PORT}`,
+    url: `http://localhost:${PORT}${process.env.DEPLOY_TARGET === 'gh-pages' ? '/ARv2/' : '/'}`,
     reuseExistingServer: false,
     timeout: 120_000,
     // INCLUDE_LAB=1: E2Eスイートは /lab/* ページ(比較ランチャー等)も検証するため、

@@ -18,46 +18,17 @@
 // <a-scene> は最初から DOM に置かず、「開始する」タップ後(iOS のモーション許可を
 // 得た後)に動的生成する。他パターンと同じく、カメラ起動はユーザー操作の中で行う。
 
-import { loadLocationConfig, applyLatLonOverride, type LocationConfig } from '../../lib/config/locationConfig';
-import { withBase } from '../../lib/paths';
+import { loadComparisonLocation, requestOrientationAccess } from '../../lib/ar/indoorPlacement';
+import type { LocationConfig } from '../../lib/config/locationConfig';
 import { loadAframeAndArjs, mountScene } from './engine';
-
-function resolveLocationId(): string {
-  const params = new URLSearchParams(window.location.search);
-  return params.get('loc') || 'heigawa-suimon';
-}
 
 /** 起動前に呼ぶ。config読み込みに失敗した場合は例外を投げる(UI側でcatchする)。 */
 export async function loadInitialConfig(): Promise<LocationConfig> {
-  const locationId = resolveLocationId();
-  const result = await loadLocationConfig(withBase(`/config/locations/${locationId}.json`));
+  const result = await loadComparisonLocation();
   if (result.issues.length) {
     console.warn('[arjs] 設定の不足:\n - ' + result.issues.join('\n - '));
   }
-  return applyLatLonOverride(result.config, new URLSearchParams(window.location.search));
-}
-
-async function requestSensorPermissions(): Promise<boolean> {
-  let ok = false;
-  try {
-    const DOE = (window as any).DeviceOrientationEvent;
-    if (DOE && typeof DOE.requestPermission === 'function') {
-      ok = (await DOE.requestPermission()) === 'granted';
-    } else {
-      ok = true;
-    }
-  } catch (e) {
-    console.warn('[arjs] DeviceOrientation 許可が得られませんでした:', e);
-  }
-  try {
-    const DME = (window as any).DeviceMotionEvent;
-    if (DME && typeof DME.requestPermission === 'function') {
-      await DME.requestPermission();
-    }
-  } catch (e) {
-    console.warn('[arjs] DeviceMotion 許可が得られませんでした:', e);
-  }
-  return ok;
+  return result.config;
 }
 
 /**
@@ -69,7 +40,9 @@ export async function startExperience(config: LocationConfig): Promise<void> {
     throw new Error('このURLは安全な接続(HTTPS)ではないため、カメラと方位センサーを使えません。');
   }
 
-  await requestSensorPermissions();
+  if (!await requestOrientationAccess()) {
+    throw new Error('方位が許可されていません。サイトのモーションと方位の利用を許可し、再度開始してください。');
+  }
   try {
     await loadAframeAndArjs();
   } catch (err) {

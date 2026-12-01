@@ -17,8 +17,8 @@
   });
 </script>
 
-{#if $arState.config?.debug}
-  <pre id="debug-info-panel">{text}</pre>
+{#if $arState.started && $arState.config?.debug}
+  <details id="debug-info-panel"><summary>地点設定の詳細</summary><pre>{text}</pre></details>
 {/if}
 
 <style>

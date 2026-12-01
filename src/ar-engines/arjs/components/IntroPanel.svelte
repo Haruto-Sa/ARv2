@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isIndoorPlacement } from '../../../lib/ar/indoorPlacement';
   import { loadInitialConfig, startExperience } from '../controller';
   import type { LocationConfig } from '../../../lib/config/locationConfig';
 
@@ -36,14 +37,18 @@
     <div class="icon">🌊</div>
     <h1>水門 AR ビューア(Pattern B: AR.js)</h1>
     <p>
+      {#if isIndoorPlacement()}
+        固定時と同じ方向にカメラを向けてください。屋内の検証地点に縮小した水門を表示します。
+      {:else}
       指定した地点に水門の3Dモデルを実物大で重ねて表示します(A-Frame + AR.js の
       位置情報AR機能を使用)。スマートフォンを構えて見渡すと、現実の風景の中に
       水門が固定表示されます。
+      {/if}
     </p>
     <ul>
       <li>📍 位置情報と方位センサーを使用します</li>
       <li>📷 開始するとカメラが起動します</li>
-      <li>🧭 屋外で、空が見える場所での利用を推奨します</li>
+      {#if !isIndoorPlacement()}<li>🧭 屋外で、空が見える場所での利用を推奨します</li>{/if}
     </ul>
     <button type="button" onclick={handleStart} disabled={phase === 'loading-config' || phase === 'starting'}>
       ARを開始

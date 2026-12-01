@@ -1,4 +1,5 @@
 ---
+import ComparisonNavigation from '../../../layouts/ComparisonNavigation.astro';
 import ArPageLayout from '../../../layouts/ArPageLayout.astro';
 import IntroPanel from '../../../ar-engines/locar/components/IntroPanel.svelte';
 import StatusOverlay from '../../../ar-engines/locar/components/StatusOverlay.svelte';
@@ -7,6 +8,7 @@ import CorrectionControls from '../../../ar-engines/locar/components/CorrectionC
 ---
 
 <ArPageLayout title="水門 AR(Pattern A: LocAR)">
+  <ComparisonNavigation />
   <!--
     UIはすべてSvelteアイランド(IntroPanel等)が担当。AR のカメラ/レンダラ(canvas)・
     モデルは controller.ts が「ARを開始」タップ後に生成する(モバイルのカメラ/
