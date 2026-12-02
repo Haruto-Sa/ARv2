@@ -1,56 +1,410 @@
 ---
 import { withBase } from '../../../lib/paths';
-const axes = [['x','左右 X (m)'],['y','高さ Y (m)'],['z','前後 Z (m)'],['yaw','向き (°)'],['pitch','傾き (°)'],['roll','横傾き (°)'],['scale','倍率']];
+const axes = [
+  ['x', '左右 X (m)'],
+  ['y', '高さ Y (m)'],
+  ['z', '前後 Z (m)'],
+  ['yaw', '向き (°)'],
+  ['pitch', '傾き (°)'],
+  ['roll', '横傾き (°)'],
+  ['scale', '倍率'],
+];
 ---
-<!doctype html><html lang="ja"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/><meta name="robots" content="noindex"/><title>建造物AR位置合わせ実験</title></head>
-<body><main id="setup">
-<a href={withBase('/lab/')}>← 検証メニュー</a><h1>建造物AR位置合わせ実験</h1>
-<p id="caps" role="status">端末の対応状況を確認中…</p>
-<label>対象地点<select id="site"><option value="campus">地域連携棟（12月4日）</option><option value="miyako">宮古・閉伊川水門（12月5日）</option></select></label>
-<label>方式<select id="method"><option value="A">A　手動配置 ＋ World Tracking</option><option value="B">B　対応点PnP ＋ World Tracking</option><option value="C">C　画像ターゲット ＋ World Tracking</option><option value="D">D　自然特徴点ORB ＋ World Tracking</option><option value="E">E　従来方式の比較</option></select></label>
-<label>表示モデル<select id="model"><option value="box">実測する直方体・柱・窓枠の外形</option><option value="gate">閉伊川水門（実寸モデル）</option><option value="campus">第二地域連携棟（既存モデル）</option></select></label>
-<details id="config"><summary>建造物・対応点を登録</summary>
-<label>建造物名<input id="name" maxlength="100"/></label>
-<div class="row">{['幅 X','高さ Y','奥行 Z'].map((a,i)=><label>{a} (m)<input id={'dim'+i} type="number" min="0.001" step="any"/></label>)}</div>
-<p>幅・高さ・奥行きは初期状態では仮値です。直方体は底面中央が原点。正面は +Z、向かって右が +X、上が +Y です。</p>
-<button id="corners">直方体の角を対応点に設定</button> <button id="pick">3Dモデル上で点を登録</button>
-<label>対応点（1行に 名称, X, Y, Z, 用途。用途は fit または check）<textarea id="points" rows="7" spellcheck="false"></textarea></label>
-<label><input type="checkbox" id="measured"/> 寸法と対応点を実物または図面で照合した</label>
-<label>参照写真（任意・この端末のみ）<input id="photo" type="file" accept="image/png,image/jpeg,image/webp"/></label><img id="reference" alt="登録した参照写真" hidden/>
-<details><summary>画像ターゲット（方式C・D）</summary>
-<p>実物と同じ範囲に正面から切り出した平面画像を選びます。中央が原点、右が +X、上が +Y、手前が +Z です。</p>
-<a href={withBase('/lab/building/print/')} target="_blank">実験用ターゲットを印刷</a> <button id="use-print">この印刷図を登録</button><p id="target-status" role="status"></p>
-<label>手持ちのターゲット画像<input id="target-file" type="file" accept="image/png,image/jpeg,image/webp"/></label>
-<label>画像全体の実測幅 (m)<input id="target-width" type="number" step="any" min="0.001"/></label>
-<p>モデル座標から見たターゲット中心・向き</p><div class="row">{axes.slice(0,6).map(([k,v])=><label>{v}<input id={'target-'+k} type="number" step="any" value="0"/></label>)}</div>
-</details>
-<button id="store-profile">この端末に設定を保存</button> <button id="export-profile">設定JSONを書き出す</button>
-<label>設定JSONを読み込む<input id="import-profile" type="file" accept=".json"/></label></details>
-<section id="baseline" hidden><h2>従来方式</h2><p>同じ地点・モデル・目印で試し、戻って評価値を記録してください。</p>
-<select id="baseline-method"><option value="locar">LocAR / GPS</option><option value="deviceorientation">GPS ＋ 手動輪郭合わせ</option><option value="marker">印刷マーカー</option><option value="webxr">WebXR 平面配置（水門のみ）</option></select>
-<button id="open-baseline">比較試行を開始</button> <a href={withBase('/ar/place/')}>Quick Lookでモデルを見る</a></section>
-<label id="distance-label">手動配置の初期距離 (m)<input id="distance" type="number" step="any" min="0.1" value="3"/></label>
-<p>ARを開始すると、端末内に姿勢・位置合わせ・動作時間を記録します。写真は撮影ボタンを押したときだけ保存します。</p>
-<button id="start" class="primary" disabled>ARを開始</button><p id="message" role="status"></p>
-<details><summary>現地用に端末へ保存</summary><p>事前に約50 MBを取得すると、この端末で方式A〜Dを通信なしで再開できます。設定・結果は同じブラウザとURLで開いてください。</p><button id="offline">実験一式を保存</button><p id="offline-status" role="status"></p></details>
-<details id="results"><summary>実験結果・書き出し</summary><p id="saved"></p><button id="json">結果JSON</button> <button id="csv">結果CSV</button></details>
-<footer>XR Engine © 2026 Niantic Spatial, Inc. <a href={withBase('/lab/building/vendor/xr/LICENSE')}>利用条件・保証の免責</a> · <a href={withBase('/lab/building/vendor/opencv-LICENSE.txt')}>OpenCV</a></footer></main>
-<section id="stage" hidden aria-label="AR実験"><canvas id="feed"></canvas><div class="top"><span id="state" role="status"></span><button id="end">終了</button></div>
-<div class="bottom"><p id="guide" role="status"></p><div class="actions"><button id="align" class="primary">位置合わせ</button><button id="validate">独立点を測る</button><button id="tools">操作・記録</button></div>
-<div id="drawer" hidden><button id="reset">位置合わせ解除</button> <button id="restart">追跡を再初期化</button>
-<label><input id="visible" type="checkbox" checked/> モデル表示</label><label>透過率<input id="alpha" type="range" min="0" max="100" value="35"/></label>
-<label><input id="wire" type="checkbox"/> ワイヤーフレーム</label><button id="animate">アニメーション再生・停止</button>
-<details><summary>位置・角度・スケールの微調整</summary><div class="row">{axes.map(([k,v])=><label>{v}<input id={'adj-'+k} type="number" step={k==='scale'?'.01':k.length===1?'.05':'1'}/></label>)}</div><button id="save-adjust">相対調整値を保存</button></details>
-<label>測定条件<select id="condition">{['配置直後','静止10秒','静止30秒','静止60秒','移動5m','移動10m','回転後','遮蔽から復帰'].map(n=><option>{n}</option>)}</select></label>
-<label>独立に測った位置ずれ (m・任意)<input id="metres" type="number" step="any" min="0"/></label>
-<label>基準長 (m)<input id="length-known" type="number" step="any" min="0"/></label><label>観測長 (m)<input id="length-observed" type="number" step="any" min="0"/></label>
-<button id="baseline-success" hidden>比較方式の配置に成功</button> <button id="baseline-failed" hidden>比較方式の配置に失敗</button><button id="observe">この条件の観測を記録</button><button id="screen">画面写真を端末へ保存</button>
-<label>実験メモ<input id="note" maxlength="2000"/></label><button id="record">記録終了・保存</button>
-<details><summary>開発者情報</summary><output id="debug"></output></details></div></div></section>
-<dialog id="freeze"><div class="dialog-head"><strong id="prompt"></strong><button id="cancel">取消</button></div><canvas id="still"></canvas><button id="undo">1点戻る</button></dialog>
-<dialog id="picker"><div class="dialog-head"><strong>回して目印を見つけ、点を選ぶ</strong><button id="pick-done">閉じる</button></div><canvas id="pick-view"></canvas><label>目印の名称<input id="point-name"/></label><label><input id="point-check" type="checkbox"/> 独立検証点</label><button id="point-add">次のタップを点として登録</button><output id="pick-status"></output></dialog>
-<script>import {mount} from '../../../lib/building/app';mount();</script>
-<style>
-:global(*){box-sizing:border-box} :global([hidden]){display:none!important} body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#f2f5f3;color:#142820} main{max-width:640px;margin:auto;padding:24px 16px 52px} h1{font-size:clamp(23px,5vw,34px);margin:.6em 0} h2{font-size:19px} a{color:#075950} label{display:block;margin:.55em 0} select,input:not([type=checkbox]):not([type=range]),textarea{display:block;width:100%;padding:8px;font:inherit;border:1px solid #8da49b;border-radius:5px;background:white;color:#172a23} button,summary{font:inherit;font-weight:650;min-height:44px;cursor:pointer}button{background:#fff;border:1px solid #879b92;color:#10291f;border-radius:6px;padding:6px 12px;margin:2px 0}.primary{background:#075d50;color:white}button:disabled{opacity:.5}details{padding:8px 0;border-top:1px solid #b3c5bb}summary{display:list-item;padding:9px 0}.row,.actions,.dialog-head,.top{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.row label{flex:1 1 88px}#reference{max-width:100%;max-height:180px}footer{margin-top:30px;font-size:12px}#stage{position:fixed;inset:0;background:#12201c;color:white}#feed{width:100%;height:100%;display:block}.top,.bottom{position:absolute;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));pointer-events:none}.top>* , .bottom>*{pointer-events:auto}.top{justify-content:space-between;top:max(5px,env(safe-area-inset-top))}#state,#guide,#drawer{background:#101e19eb;border-radius:6px;padding:6px 10px}#guide{margin:3px 0;font-size:14px}.bottom{bottom:max(6px,env(safe-area-inset-bottom));max-width:650px}#drawer{max-height:48dvh;overflow:auto}#drawer input{color:#13271d}dialog{margin:auto;padding:10px;max-width:100vw;width:min(100vw,750px);max-height:100dvh;background:#17251f;color:white;border:0}dialog::backdrop{background:#000d}.dialog-head{justify-content:space-between}#still{display:block;touch-action:none;max-width:100%;max-height:70dvh;width:auto;height:auto;margin:auto}#pick-view{display:block;width:100%;height:47dvh;touch-action:none}#debug{overflow-wrap:anywhere} 
-</style></body></html>
 
+<!doctype html>
+<html lang="ja">
+  <head
+    ><meta charset="UTF-8" /><meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    /><meta name="robots" content="noindex" /><title>建造物AR位置合わせ実験</title></head
+  >
+  <body
+    ><main id="setup">
+      <a href={withBase('/lab/')}>← 検証メニュー</a><h1>建造物AR位置合わせ実験</h1>
+      <p id="caps" role="status">端末の対応状況を確認中…</p>
+      <label
+        >対象地点<select id="site"
+          ><option value="campus">地域連携棟（12月4日）</option><option value="miyako"
+            >宮古・閉伊川水門（12月5日）</option
+          ></select
+        ></label
+      >
+      <label
+        >方式<select id="method"
+          ><option value="A">A　手動配置 ＋ World Tracking</option><option value="B"
+            >B　対応点PnP ＋ World Tracking</option
+          ><option value="C">C　画像ターゲット ＋ World Tracking</option><option value="D"
+            >D　自然特徴点ORB ＋ World Tracking</option
+          ><option value="E">E　従来方式の比較</option></select
+        ></label
+      >
+      <label
+        >表示モデル<select id="model"
+          ><option value="box">実測する直方体・柱・窓枠の外形</option><option value="gate"
+            >閉伊川水門（実寸モデル）</option
+          ><option value="campus">第二地域連携棟（既存モデル）</option></select
+        ></label
+      >
+      <details id="config">
+        <summary>建造物・対応点を登録</summary>
+        <label>建造物名<input id="name" maxlength="100" /></label>
+        <div class="row">
+          {
+            ['幅 X', '高さ Y', '奥行 Z'].map((a, i) => (
+              <label>
+                {a} (m)
+                <input id={'dim' + i} type="number" min="0.001" step="any" />
+              </label>
+            ))
+          }
+        </div>
+        <p>
+          幅・高さ・奥行きは初期状態では仮値です。直方体は底面中央が原点。正面は +Z、向かって右が +X、上が +Y
+          です。
+        </p>
+        <button id="corners">直方体の角を対応点に設定</button>
+        <button id="pick">3Dモデル上で点を登録</button>
+        <label
+          >対応点（1行に 名称, X, Y, Z, 用途。用途は fit または check）<textarea
+            id="points"
+            rows="7"
+            spellcheck="false"></textarea></label
+        >
+        <label><input type="checkbox" id="measured" /> 寸法と対応点を実物または図面で照合した</label>
+        <label
+          >参照写真（任意・この端末のみ）<input
+            id="photo"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+          /></label
+        ><img id="reference" alt="登録した参照写真" hidden />
+        <details>
+          <summary>画像ターゲット（方式C・D）</summary>
+          <p>
+            実物と同じ範囲に正面から切り出した平面画像を選びます。中央が原点、右が +X、上が +Y、手前が +Z
+            です。
+          </p>
+          <a href={withBase('/lab/building/print/')} target="_blank">実験用ターゲットを印刷</a>
+          <button id="use-print">この印刷図を登録</button><p id="target-status" role="status"></p>
+          <label
+            >手持ちのターゲット画像<input
+              id="target-file"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+            /></label
+          >
+          <label>画像全体の実測幅 (m)<input id="target-width" type="number" step="any" min="0.001" /></label>
+          <p>モデル座標から見たターゲット中心・向き</p><div class="row">
+            {
+              axes.slice(0, 6).map(([k, v]) => (
+                <label>
+                  {v}
+                  <input id={'target-' + k} type="number" step="any" value="0" />
+                </label>
+              ))
+            }
+          </div>
+        </details>
+        <button id="store-profile">この端末に設定を保存</button>
+        <button id="export-profile">設定JSONを書き出す</button>
+        <label>設定JSONを読み込む<input id="import-profile" type="file" accept=".json" /></label>
+      </details>
+      <section id="baseline" hidden>
+        <h2>従来方式</h2><p>同じ地点・モデル・目印で試し、戻って評価値を記録してください。</p>
+        <select id="baseline-method"
+          ><option value="locar">LocAR / GPS</option><option value="deviceorientation"
+            >GPS ＋ 手動輪郭合わせ</option
+          ><option value="marker">印刷マーカー</option><option value="webxr"
+            >WebXR 平面配置（水門のみ）</option
+          ></select
+        >
+        <button id="open-baseline">比較試行を開始</button>
+        <a href={withBase('/ar/place/')}>Quick Lookでモデルを見る</a>
+      </section>
+      <label id="distance-label"
+        >手動配置の初期距離 (m)<input id="distance" type="number" step="any" min="0.1" value="3" /></label
+      >
+      <p>
+        ARを開始すると、端末内に姿勢・位置合わせ・動作時間を記録します。写真は撮影ボタンを押したときだけ保存します。
+      </p>
+      <button id="start" class="primary" disabled>ARを開始</button><p id="message" role="status"></p>
+      <details>
+        <summary>現地用に端末へ保存</summary><p>
+          事前に約50
+          MBを取得すると、この端末で方式A〜Dを通信なしで再開できます。設定・結果は同じブラウザとURLで開いてください。
+        </p><button id="offline">実験一式を保存</button><p id="offline-status" role="status"></p>
+      </details>
+      <details id="results">
+        <summary>実験結果・書き出し</summary><p id="saved"></p><button id="json">結果JSON</button>
+        <button id="csv">結果CSV</button>
+      </details>
+      <footer>
+        XR Engine © 2026 Niantic Spatial, Inc. <a href={withBase('/lab/building/vendor/xr/LICENSE')}
+          >利用条件・保証の免責</a
+        > · <a href={withBase('/lab/building/vendor/opencv-LICENSE.txt')}>OpenCV</a>
+      </footer>
+    </main>
+    <section id="stage" hidden aria-label="AR実験">
+      <canvas id="feed"></canvas><div class="top">
+        <span id="state" role="status"></span><button id="end">終了</button>
+      </div>
+      <div class="bottom">
+        <p id="guide" role="status"></p><div class="actions">
+          <button id="align" class="primary">位置合わせ</button><button id="validate">独立点を測る</button
+          ><button id="tools">操作・記録</button>
+        </div>
+        <div id="drawer" hidden>
+          <button id="reset">位置合わせ解除</button>
+          <button id="restart">追跡を再初期化</button>
+          <label><input id="visible" type="checkbox" checked /> モデル表示</label><label
+            >透過率<input id="alpha" type="range" min="0" max="100" value="35" /></label
+          >
+          <label><input id="wire" type="checkbox" /> ワイヤーフレーム</label><button id="animate"
+            >アニメーション再生・停止</button
+          >
+          <details>
+            <summary>位置・角度・スケールの微調整</summary><div class="row">
+              {
+                axes.map(([k, v]) => (
+                  <label>
+                    {v}
+                    <input
+                      id={'adj-' + k}
+                      type="number"
+                      step={k === 'scale' ? '.01' : k.length === 1 ? '.05' : '1'}
+                    />
+                  </label>
+                ))
+              }
+            </div><button id="save-adjust">相対調整値を保存</button>
+          </details>
+          <label
+            >測定条件<select id="condition"
+              >{
+                [
+                  '配置直後',
+                  '静止10秒',
+                  '静止30秒',
+                  '静止60秒',
+                  '移動5m',
+                  '移動10m',
+                  '回転後',
+                  '遮蔽から復帰',
+                ].map((n) => <option>{n}</option>)
+              }</select
+            ></label
+          >
+          <label>独立に測った位置ずれ (m・任意)<input id="metres" type="number" step="any" min="0" /></label>
+          <label>基準長 (m)<input id="length-known" type="number" step="any" min="0" /></label><label
+            >観測長 (m)<input id="length-observed" type="number" step="any" min="0" /></label
+          >
+          <button id="baseline-success" hidden>比較方式の配置に成功</button>
+          <button id="baseline-failed" hidden>比較方式の配置に失敗</button><button id="observe"
+            >この条件の観測を記録</button
+          ><button id="screen">画面写真を端末へ保存</button>
+          <label>実験メモ<input id="note" maxlength="2000" /></label><button id="record"
+            >記録終了・保存</button
+          >
+          <details><summary>開発者情報</summary><output id="debug"></output></details>
+        </div>
+      </div>
+    </section>
+    <dialog id="freeze">
+      <div class="dialog-head"><strong id="prompt"></strong><button id="cancel">取消</button></div><canvas
+        id="still"></canvas><button id="undo">1点戻る</button>
+    </dialog>
+    <dialog id="picker">
+      <div class="dialog-head">
+        <strong>回して目印を見つけ、点を選ぶ</strong><button id="pick-done">閉じる</button>
+      </div><canvas id="pick-view"></canvas><label>目印の名称<input id="point-name" /></label><label
+        ><input id="point-check" type="checkbox" /> 独立検証点</label
+      ><button id="point-add">次のタップを点として登録</button><output id="pick-status"></output>
+    </dialog>
+    <script>
+      import { mount } from '../../../lib/building/app';
+      mount();
+    </script>
+    <style>
+      :global(*) {
+        box-sizing: border-box;
+      }
+      :global([hidden]) {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        background: #f2f5f3;
+        color: #142820;
+      }
+      main {
+        max-width: 640px;
+        margin: auto;
+        padding: 24px 16px 52px;
+      }
+      h1 {
+        font-size: clamp(23px, 5vw, 34px);
+        margin: 0.6em 0;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      a {
+        color: #075950;
+      }
+      label {
+        display: block;
+        margin: 0.55em 0;
+      }
+      select {
+        min-height: 44px;
+      }
+      select,
+      input:not([type='checkbox']):not([type='range']),
+      textarea {
+        display: block;
+        width: 100%;
+        padding: 8px;
+        font: inherit;
+        border: 1px solid #8da49b;
+        border-radius: 5px;
+        background: white;
+        color: #172a23;
+      }
+      button,
+      summary {
+        font: inherit;
+        font-weight: 650;
+        min-height: 44px;
+        cursor: pointer;
+      }
+      button {
+        background: #fff;
+        border: 1px solid #879b92;
+        color: #10291f;
+        border-radius: 6px;
+        padding: 6px 12px;
+        margin: 2px 0;
+      }
+      .primary {
+        background: #075d50;
+        color: white;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      details {
+        padding: 8px 0;
+        border-top: 1px solid #b3c5bb;
+      }
+      summary {
+        display: list-item;
+        padding: 9px 0;
+      }
+      .row,
+      .actions,
+      .dialog-head,
+      .top {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .row label {
+        flex: 1 1 88px;
+      }
+      #reference {
+        max-width: 100%;
+        max-height: 180px;
+      }
+      footer {
+        margin-top: 30px;
+        font-size: 12px;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        background: #12201c;
+        color: white;
+      }
+      #feed {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .top,
+      .bottom {
+        position: absolute;
+        left: max(8px, env(safe-area-inset-left));
+        right: max(8px, env(safe-area-inset-right));
+        pointer-events: none;
+      }
+      .top > *,
+      .bottom > * {
+        pointer-events: auto;
+      }
+      .top {
+        justify-content: space-between;
+        top: max(5px, env(safe-area-inset-top));
+      }
+      #state,
+      #guide,
+      #drawer {
+        background: #101e19eb;
+        border-radius: 6px;
+        padding: 6px 10px;
+      }
+      #guide {
+        margin: 3px 0;
+        font-size: 14px;
+      }
+      .bottom {
+        bottom: max(6px, env(safe-area-inset-bottom));
+        max-width: 650px;
+      }
+      #drawer {
+        max-height: 48dvh;
+        overflow: auto;
+      }
+      #drawer input {
+        color: #13271d;
+      }
+      dialog {
+        margin: auto;
+        padding: 10px;
+        max-width: 100vw;
+        width: min(100vw, 750px);
+        max-height: 100dvh;
+        background: #17251f;
+        color: white;
+        border: 0;
+      }
+      dialog::backdrop {
+        background: #000d;
+      }
+      .dialog-head {
+        justify-content: space-between;
+      }
+      #still {
+        display: block;
+        touch-action: none;
+        max-width: 100%;
+        max-height: 70dvh;
+        width: auto;
+        height: auto;
+        margin: auto;
+      }
+      #pick-view {
+        display: block;
+        width: 100%;
+        height: 47dvh;
+        touch-action: none;
+      }
+      #debug {
+        overflow-wrap: anywhere;
+      }
+    </style></body>
+</html>

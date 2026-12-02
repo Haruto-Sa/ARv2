@@ -18,7 +18,8 @@ export const el = <E extends HTMLElement = HTMLElement>(id: string) => document.
 export const input = (id: string) => el<HTMLInputElement>(id);
 export const sel = (id: string) => el<HTMLSelectElement>(id);
 export const say = (id: string, msg: string) => {
-  el(id).textContent = msg;
+  const output = el(id);
+  if (output.textContent !== msg) output.textContent = msg;
 };
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function act(id: string, fn: () => unknown) {
