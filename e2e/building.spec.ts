@@ -190,3 +190,34 @@ for (const method of ['C', 'D'])
       await page.locator('#end').click();
     },
   );
+
+test('building field kit reloads a real model and the engine binaries with the network disconnected', async ({
+  page,
+  context,
+}) => {
+  await page.goto(base);
+  await page.getByText('現地用に端末へ保存', { exact: true }).click();
+  await page.locator('#offline').click();
+  await expect(page.locator('#offline-status')).toContainText('保存しました', { timeout: 60000 });
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '建造物AR位置合わせ実験' })).toBeVisible();
+  const assets = await page.evaluate(async () => {
+    const root = new URL('./', location.href);
+    const urls = [
+      'vendor/xr/xr.js',
+      'vendor/xr/xr-slam.js',
+      'vendor/opencv.js',
+      '../../models/suimon-kousin.glb',
+      'target.svg',
+    ];
+    return Promise.all(
+      urls.map(async (p) => {
+        const r = await fetch(new URL(p, root));
+        return [r.status, (await r.arrayBuffer()).byteLength];
+      }),
+    );
+  });
+  expect(assets.every(([status, length]) => status === 200 && length > 1000)).toBe(true);
+});

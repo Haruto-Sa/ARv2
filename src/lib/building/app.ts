@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { enableFieldKit } from './offline';
 import { capabilities, loadCV, loadXR, track } from './tracker';
 import {
   pixel,
@@ -18,6 +19,7 @@ import { matchPlane, raster } from './natural';
 import { withBase } from '../paths';
 
 export function mount() {
+  enableFieldKit(el<HTMLButtonElement>('offline'), el('offline-status'));
   const profiles = editor(),
     rec = new Recorder(),
     feed = el<HTMLCanvasElement>('feed'),

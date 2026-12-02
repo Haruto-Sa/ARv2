@@ -1,3 +1,4 @@
+import { writeBuildingWorker } from './building-offline.mjs';
 import { includeLabBuild } from './astro-strip-lab.mjs';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -20,6 +21,7 @@ export function buildInfo() {
         const info = { schemaVersion: 1, commit, hasTrackedChanges, builtAt: new Date().toISOString(),
           basePath, includeLab: includeLabBuild() };
         writeFileSync(new URL('build-info.json', dir), JSON.stringify(info, null, 2) + '\n');
+        if (info.includeLab) writeBuildingWorker(fileURLToPath(dir),info);
       },
     },
   };
