@@ -16,3 +16,16 @@
 | [AlvaAR](https://github.com/alanross/AlvaAR) 2023-07-03、[encantar.js](https://encantar.dev/license/) | AlvaARはGPLv3、encantar.jsの無償版にもGPL条件がある。学習重みは今回同梱しない。 | AlvaARはブラウザ内単眼SLAM、encantarは平面画像追跡。静的配信可能でも本リポジトリのAR仕様§10.3に従い依存に追加しない。 |
 
 Dの比較では同一の未使用撮影位置をテストに回し、正面・斜視・逆光・反復窓・対象が写らない対照を用意する。ORBのホモグラフィの正解率、認識時間、独立検証点の誤差を基準とする。学習方式を加える際も同じ画像対・実測平面または3D地図を使い、データ準備時間、初回ロード、定常時間、ピークメモリを別々に測る。今回の成果物には学習済み重みおよび建造物の現地参照写真は含まれない。
+
+## 同じ画像対でのオフライン実測
+
+2026-12-03、Mac arm64、Python 3.12、OpenCV 4.12.0、PyTorch 2.15.0。作者配布のALIKED N16、LightGlue ALIKED、LoMaBを別環境に取得した。以下は640×480の決定論的な合成平面と既知の射影変形1組、キャッシュ済み重みでの1回の値。4つの独立点の周辺8px以上を除外して対応点から平面変換を推定した。時間はセットアップ後の画像読込・特徴抽出から幾何検証まで。RSSはOSが報告したプロセスのピークでGPU専用メモリは含まない。学習方式にとって容易な合成画像であり、実建物の優劣は決められない。
+
+|方式|実行先|処理時間|最大独立点誤差|ピークRSS|
+|---|---|---:|---:|---:|
+|ORB|cpu|0.103秒|0.217px|75.3 MiB|
+|AKAZE|cpu|0.103秒|0.229px|113.6 MiB|
+|ALIKED-LightGlue|cpu|3.738秒|0.209px|2345.6 MiB|
+|LoMa|mps|6.325秒|0.173px|3175.1 MiB|
+
+[数値と照合数](../measurements/building-feature-benchmark.json)・[比較スクリプト](../../scripts/compare-building-features.py)。再現には独立したPython環境で `opencv-python==4.12.0.88`、ALIKED比較には `git+https://github.com/cvg/LightGlue.git@5a650c444`、LoMa比較には `lomatch==1.2.0` を使う。例は `python scripts/compare-building-features.py --method LoMa`。現地で採取した画像対の評価は `--pair pair.json` を加える。JSONは相対ファイル名 `a`、`b`、未使用対応点のpx配列 `checkA`、`checkB`。初回の重みダウンロードはこのオフライン評価環境のみ。LoMa関連を含むPyTorchキャッシュは今回合計約1.9GiBで、スマートフォンの配信物には含めない。

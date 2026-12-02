@@ -154,7 +154,9 @@ export function track(
     },
     onCameraStatusChange({ status }) {
       if (active && status === 'failed')
-        cb.failure('カメラを開けません。ブラウザのカメラ権限を確認してください。');
+        cb.failure(
+          '背面カメラを開けません。ブラウザのカメラ権限と、他のアプリが使用中かを確認してください。',
+        );
     },
     onException(e) {
       if (active) cb.failure(String(e));

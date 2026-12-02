@@ -209,13 +209,14 @@ export function mount() {
     const now = performance.now(),
       dt = lastFrame ? now - lastFrame : 0;
     lastFrame = now;
-    if (dt > 0) {
+    if (f && frame && dt > 0) {
       frameSum += dt;
       frames++;
       model?.mixer.update(Math.min(dt / 1000, 0.12));
     }
     if (rec.trial && now - lastCheckpoint > 5000) checkpoint();
     if (!f) {
+      frames = frameSum = 0;
       if (frame) {
         lostAt = now;
         dismiss();
@@ -263,6 +264,9 @@ export function mount() {
         height: f.height,
         fps,
         frameMs: ms,
+        jsHeapBytes:
+          (performance as Performance & { memory?: { usedJSHeapSize?: number } }).memory?.usedJSHeapSize ??
+          null,
         elapsedAlignedMs: alignedAt === null ? null : Math.round(now - alignedAt),
       });
       if (el('debug').parentElement?.hasAttribute('open'))

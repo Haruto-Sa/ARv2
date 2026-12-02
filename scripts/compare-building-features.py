@@ -1,6 +1,8 @@
 """Offline planar registration benchmark. Images stay local. Models may fetch weights on first use."""
 import argparse
 import json
+import platform
+import resource
 import tempfile
 import time
 from pathlib import Path
@@ -83,6 +85,13 @@ def main():
                 'setupSeconds':round(loaded-start,3),'processingSeconds':round(time.perf_counter()-loaded,3),'checkErrorPx':None}
         if h is not None:
             result['checkErrorPx']=np.linalg.norm(cv2.perspectiveTransform(qa[None],h)[0]-qb,axis=1).round(3).tolist()
+        rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        result.update(host=platform.system()+' '+platform.machine(), opencv=cv2.__version__,
+                      processPeakMiB=round(rss/(1024**2 if platform.system()=='Darwin' else 1024),1),
+                      device='cpu')
+        if args.method=='LoMa':
+            from loma.device import device
+            result['device']=str(device)
         print(json.dumps(result))
 
 if __name__=='__main__':

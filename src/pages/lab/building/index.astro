@@ -32,7 +32,7 @@ const axes = [['x','左右 X (m)'],['y','高さ Y (m)'],['z','前後 Z (m)'],['y
 <label id="distance-label">手動配置の初期距離 (m)<input id="distance" type="number" step="any" min="0.1" value="3"/></label>
 <button id="start" class="primary" disabled>ARを開始</button><p id="message" role="status"></p>
 <details id="results"><summary>実験結果・書き出し</summary><p id="saved"></p><button id="json">結果JSON</button> <button id="csv">結果CSV</button></details>
-<footer>XR Engine © 2026 Niantic Spatial, Inc. <a href="./vendor/xr/LICENSE">利用条件・保証の免責</a> · <a href="./vendor/opencv-LICENSE.txt">OpenCV</a></footer></main>
+<footer>XR Engine © 2026 Niantic Spatial, Inc. <a href={withBase('/lab/building/vendor/xr/LICENSE')}>利用条件・保証の免責</a> · <a href={withBase('/lab/building/vendor/opencv-LICENSE.txt')}>OpenCV</a></footer></main>
 <section id="stage" hidden aria-label="AR実験"><canvas id="feed"></canvas><div class="top"><span id="state" role="status"></span><button id="end">終了</button></div>
 <div class="bottom"><p id="guide" role="status"></p><div class="actions"><button id="align" class="primary">位置合わせ</button><button id="validate">独立点を測る</button><button id="tools">操作・記録</button></div>
 <div id="drawer" hidden><button id="reset">位置合わせ解除</button> <button id="restart">追跡を再初期化</button>
