@@ -148,3 +148,5 @@ GitHub Pages と Cloudflare の両方に、同じビルドをパス構成だけ�
 [配置検証手順](placement-verification.md)を参照。`npm run verify-placement -- --dir dist --expect production` でビルド成果物、`--url <実際の配信URL>` で公開ページ・設定・モデルの実体を確認します。実空間の精度は別途実機で測定します。
 
 平面ARのカメラ起動前、非表示タブ、使い方ダイアログ表示中は、背後の3Dビューアの連続描画を止めます。通常のビューアは最大30fps、アニメーション停止中は視点・サイズなどが変わったときだけ描画します。WebXR中のフレームと追跡処理は止めません。
+
+建造物への実寸重畳は[実験記録](changes/2026-12-03-building-registration.md)、[地域連携棟・水門の現地手順](eval/building-field-protocol.md)、[技術選定](eval/building-technology-survey.md)、[座標系](decisions/0016-building-registration.md)を参照してください。

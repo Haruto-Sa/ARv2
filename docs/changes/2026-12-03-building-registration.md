@@ -1,0 +1,30 @@
+# 建造物AR位置合わせ実験
+2026-12-03。12/4 岩手県立大学・12/5 閉伊川水門用。AC1 は自己ホストのメートル単位SLAM、AC2 は同一フレームPnPと独立検証、AC3 は現場登録・端末内記録・持ち出し、AC4 はサブパス配信と本番分離。実機の成功率・絶対誤差は当日記録する。
+
+## 開始時点と採用理由
+
+main・公開中Pagesは `3964f29`。Issue #1 が継続中。PR #41 は画角比較（CI成功、未マージ）、#36 は別の品質改善ドラフト。本実験はmainから独立したブランチで作り、既存の大きな未コミット作業ツリーには変更を入れない。旧方式のGPS精度しきい値15 m、固定初期画角60°、移動とGPS更新のずれが、遠方の建物に対する見かけの跳び・大きさのずれを生む。画角比較だけでは建造物の6DoF姿勢は得られない。[宮古の既存判断](../decisions/0014-miyako-onsite-ar.md)・[技術選定](../eval/building-technology-survey.md)・[実験の座標系](../decisions/0016-building-registration.md)
+
+Astro 7、TypeScript、Three.js r175。公開設定の原寸水門GLBを共用し、初期の底面中央を原点とする。全体およびmon2〜mon5の5クリップ。GLB SHA256 は水門 `2774eaf5ccb65ebf5ff1e5fdba5f18550a42bc4eeb8dc0d53222016f15d5a9ec`、大学 `107333c4b5309b3b549acc42b1307ea399906e753491d8f30f0d3c8bdb870d08`。大学モデルは約72.95 × 6.00 × 16.03 モデル単位。現物と図面の照合前は評価用の真値に使わない。元GLB・既存の音声・アニメーション・入口URLを維持する。
+
+## 実装と実験範囲
+
+|方式|現場でできること|残る確認|
+|---|---|---|
+|A 実寸SLAM|初期距離に一度置き、XYZ・3軸回転・倍率を数値調整。姿勢はワールド固定、保存は相対補正のみ|実機メートル尺度、回り込みのずれ|
+|B PnP|簡易モデルまたはGLBの3D点を登録し、同一静止画の6〜12点で頑健推定。独立点で棄却|実物の点選択と観察距離による精度|
+|C 画像ターゲット|印刷図または登録画像＋実測幅・剛体変換。初回認識、画面外ではSLAM継続、再認識で補正|実機で初回認識・幅判定・再取得|
+|D ORB|既知実寸の登録面を自動照合し、奥行きの異なる点を確認して確定|実写の反復模様・逆光・熱・ピークメモリ。学習型はオフライン比較のみ|
+|E 従来方式|既存GPS・LocAR・マーカー・対応WebXRへ進み、別タブでの操作結果を記録。Quick Lookは観察用|異なる縮尺・端末の試行を別集計。外部ビューアの内部姿勢は取得できない|
+
+[両日の実験手順](../eval/building-field-protocol.md)。現地で測定済みのデータはゼロ件。暫定目標を達成済みとはしない。
+
+## 再現と検証
+
+`npm ci --ignore-scripts && npm rebuild esbuild` 後に `INCLUDE_LAB=1 npm run build`。GitHub Pagesベースの実験成果物は `DEPLOY_TARGET=gh-pages INCLUDE_LAB=1 npm run build`。OpenCVのWASMはJSに内包し、別オリジン・COOP/COEP・外部推論APIを必要としない。XR8コア・SLAMチャンク・必要なWorker/通知・OpenCVはnpm lockfile固定で同一オリジン配信。通常ビルドはlab・SDKを除外。Workers Buildsの当該実験ブランチだけlab入りとし、ブランチ別HTTPSプレビューを利用する。[Workersのビルド変数](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)
+
+12/3、Vitest 83件と既存を含むPlaywright 62件が成功。既知の姿勢・中心のずれた投影・縦横・誤対応1点、平面と無効な投影の棄却を検査した。Chromiumで撮影後のカメラ移動、独立点、追跡喪失、原寸GLB、OpenCV.js実モジュールによるORBと平面姿勢、WebKitモバイル幅で設定・通信断を確認。模擬パイプラインが通知した画像イベントはXR8の実画像検出の証明ではない。別途、実配布のXR8＋SLAMチャンクをAndroid Chrome相当のChromiumで初期化し、模擬カメラ開始まで確認した。模擬機器が背面指定を満たさないため試験側のgetUserMediaで代替入力を提供した。実機のNORMALや精度をこの試験では確認できない。
+
+`npx tsx scripts/building-synthetic.ts > docs/measurements/building-synthetic.json` と `python scripts/plot-building-trials.py docs/measurements/building-synthetic.json result.png` (matplotlib)。[8条件の生データ](../measurements/building-synthetic.json)。短辺390px、ずれた1点に加えて最大3px相当の合成タップ誤差を加えた縦試行では、独立点が短辺の1.009%ずれ、暫定1%基準で棄却した。グラフの空欄は欠測。実機のJSONに同じ描画スクリプトを使用できる。
+
+`npm audit` は中4、高0、重大0。中4は既存のglTF変換開発CLI系の依存。型検査では既存のtsconfigのbaseUrl警告が残る。以前のPages失敗はデプロイ段階でアップロード済みartifactのメタデータを取得できなかったもの。再実行と現在のmain配信は成功。公開mainのbuild-infoは3964f29・includeLab=falseと一致。[失敗ログ](https://github.com/Haruto-Sa/ARv2/actions/runs/46687890848)・[回復した配信](https://github.com/Haruto-Sa/ARv2/actions/runs/46688278283)・[現行Pages](https://github.com/Haruto-Sa/ARv2/actions/runs/46696092214)

@@ -1,0 +1,206 @@
+import * as T from 'three';
+import { withBase } from '../paths';
+import type { CV, Frame } from './geometry';
+export type Reality = {
+  position: T.Vector3Like;
+  rotation: { x: number; y: number; z: number; w: number };
+  intrinsics: ArrayLike<number>;
+  trackingStatus: string;
+  trackingReason: string;
+};
+type Target = {
+  name: string;
+  position: T.Vector3Like;
+  rotation: Reality['rotation'];
+  scale: number;
+  scaledWidth: number;
+};
+type Module = {
+  name: string;
+  onStart?(): void;
+  onUpdate?(e: { processCpuResult: { reality?: Reality } }): void;
+  onRender?(): void;
+  onCameraStatusChange?(e: { status: string }): void;
+  onException?(e: unknown): void;
+  listeners?: { event: string; process(e: { detail: Target }): void }[];
+};
+type XR8 = {
+  loadChunk(s: string): Promise<void>;
+  addCameraPipelineModules(m: unknown[]): void;
+  clearCameraPipelineModules(): void;
+  run(o: object): void | Promise<void>;
+  stop(): void;
+  XrController: {
+    configure(o: object): void;
+    pipelineModule(): unknown;
+    updateCameraProjectionMatrix(o: object): void;
+  };
+  GlTextureRenderer: { pipelineModule(): unknown };
+  Threejs: { pipelineModule(): unknown; xrScene(): { scene: T.Scene; camera: T.PerspectiveCamera } };
+};
+type CvModule = CV & { then(fn: (c: CV) => void): void };
+const win = window as typeof window & { XR8?: XR8; cv?: CvModule; THREE?: typeof T };
+const loads = new Map<string, Promise<void>>();
+function script(path: string) {
+  const existing = loads.get(path);
+  if (existing) return existing;
+  const result = new Promise<void>((resolve, reject) => {
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = withBase('/lab/building/vendor/' + path);
+    const fail = () => {
+      clearTimeout(timer);
+      s.remove();
+      reject(Error('ライブラリを読み込めません。通信を確認して再試行してください。'));
+    };
+    const timer = setTimeout(fail, 45000);
+    s.onerror = fail;
+    s.onload = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    document.head.append(s);
+  }).catch((e) => {
+    loads.delete(path);
+    throw e;
+  });
+  loads.set(path, result);
+  return result;
+}
+export async function loadCV(): Promise<{ cv: CV }> {
+  await script('opencv.js');
+  if (!win.cv) throw Error('OpenCVを読み込めません。');
+  return new Promise((resolve) => win.cv!.then((cv) => resolve({ cv })));
+}
+export async function loadXR() {
+  win.THREE = T;
+  await script('xr/xr.js');
+  if (!win.XR8)
+    await new Promise<void>((ok, fail) => {
+      const done = () => {
+        clearTimeout(timer);
+        ok();
+      };
+      const timer = setTimeout(() => {
+        window.removeEventListener('xrloaded', done);
+        fail(Error('XR8の準備が完了しません。'));
+      }, 20000);
+      window.addEventListener('xrloaded', done, { once: true });
+    });
+  const xr = win.XR8!;
+  await xr.loadChunk('slam');
+  return xr;
+}
+export async function capabilities() {
+  const nav = navigator as Navigator & { xr?: { isSessionSupported(mode: string): Promise<boolean> } };
+  return {
+    secure: window.isSecureContext,
+    camera: !!navigator.mediaDevices?.getUserMedia,
+    wasm: typeof WebAssembly === 'object',
+    gl: !!document.createElement('canvas').getContext('webgl2'),
+    webxr: (await nav.xr?.isSessionSupported('immersive-ar').catch(() => false)) ?? false,
+  };
+}
+export function track(
+  xr: XR8,
+  canvas: HTMLCanvasElement,
+  image: object | undefined,
+  cb: {
+    start(scene: T.Scene): void;
+    update(f: Frame | null, reason: string): void;
+    render(): void;
+    failure(s: string): void;
+    target(t: Target): void;
+    targetLost(): void;
+  },
+) {
+  let epoch = 0,
+    valid = false,
+    active = true;
+  const module: Module = {
+    name: 'arv2-building',
+    onStart() {
+      if (!active) return;
+      const { scene, camera } = xr.Threejs.xrScene();
+      xr.XrController.updateCameraProjectionMatrix({ origin: camera.position, facing: camera.quaternion });
+      cb.start(scene);
+    },
+    onUpdate({ processCpuResult }) {
+      if (!active) return;
+      const r = processCpuResult.reality;
+      if (!r || r.trackingStatus !== 'NORMAL' || !r.position || !r.rotation || r.intrinsics?.length !== 16) {
+        if (valid) epoch++;
+        valid = false;
+        cb.update(null, r?.trackingReason || 'LIMITED');
+        return;
+      }
+      const projection = new T.Matrix4().fromArray(Array.from(r.intrinsics));
+      const cameraWorld = new T.Matrix4().compose(
+        new T.Vector3().copy(r.position),
+        new T.Quaternion().copy(r.rotation),
+        new T.Vector3(1, 1, 1),
+      );
+      if (![...projection.elements, ...cameraWorld.elements].every(Number.isFinite)) {
+        if (valid) epoch++;
+        valid = false;
+        cb.update(null, 'LIMITED');
+        return;
+      }
+      valid = true;
+      cb.update({ projection, cameraWorld, width: canvas.width, height: canvas.height, epoch }, 'NORMAL');
+    },
+    onRender() {
+      if (active) cb.render();
+    },
+    onCameraStatusChange({ status }) {
+      if (active && status === 'failed')
+        cb.failure('カメラを開けません。ブラウザのカメラ権限を確認してください。');
+    },
+    onException(e) {
+      if (active) cb.failure(String(e));
+    },
+    listeners: [
+      ...['reality.imagefound', 'reality.imageupdated'].map((event) => ({
+        event,
+        process: ({ detail }: { detail: Target }) => {
+          if (active && valid) cb.target(detail);
+        },
+      })),
+      {
+        event: 'reality.imagelost',
+        process: () => {
+          if (active) cb.targetLost();
+        },
+      },
+    ],
+  };
+  xr.XrController.configure({
+    scale: 'absolute',
+    disableWorldTracking: false,
+    imageTargetData: image ? [image] : [],
+  });
+  xr.clearCameraPipelineModules();
+  xr.addCameraPipelineModules([
+    xr.GlTextureRenderer.pipelineModule(),
+    xr.XrController.pipelineModule(),
+    xr.Threejs.pipelineModule(),
+    module,
+  ]);
+  const stop = () => {
+    active = false;
+    try {
+      xr.stop();
+    } finally {
+      xr.clearCameraPipelineModules();
+    }
+  };
+  try {
+    Promise.resolve(xr.run({ canvas })).catch((e) => {
+      if (active) cb.failure(String(e));
+    });
+  } catch (e) {
+    stop();
+    throw e;
+  }
+  return stop;
+}
