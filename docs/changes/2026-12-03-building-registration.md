@@ -28,3 +28,10 @@ Astro 7、TypeScript、Three.js r175。公開設定の原寸水門GLBを共用�
 `npx tsx scripts/building-synthetic.ts > docs/measurements/building-synthetic.json` と `python scripts/plot-building-trials.py docs/measurements/building-synthetic.json result.png` (matplotlib)。[8条件の生データ](../measurements/building-synthetic.json)。短辺390px、ずれた1点に加えて最大3px相当の合成タップ誤差を加えた縦試行では、独立点が短辺の1.009%ずれ、暫定1%基準で棄却した。グラフの空欄は欠測。実機のJSONに同じ描画スクリプトを使用できる。
 
 `npm audit` は中4、高0、重大0。中4は既存のglTF変換開発CLI系の依存。型検査では既存のtsconfigのbaseUrl警告が残る。以前のPages失敗はデプロイ段階でアップロード済みartifactのメタデータを取得できなかったもの。再実行と現在のmain配信は成功。公開mainのbuild-infoは3964f29・includeLab=falseと一致。[失敗ログ](https://github.com/Haruto-Sa/ARv2/actions/runs/46687890848)・[回復した配信](https://github.com/Haruto-Sa/ARv2/actions/runs/46688278283)・[現行Pages](https://github.com/Haruto-Sa/ARv2/actions/runs/46696092214)
+
+## 公開とレビューの記録
+[ブランチ専用HTTPS](https://experiment-building-registration-arv2.s231y013.workers.dev/lab/building/)・[PR #42](https://github.com/Haruto-Sa/ARv2/pull/42)。独立プレビューで `node scripts/verify-building.mjs https://experiment-building-registration-arv2.s231y013.workers.dev/` を実行し、配信コミットと元のJS、SLAM、OpenCV、Worker、通知、両GLBをバイト単位で照合した。通常Pagesの本番公開手順はPRに含めない。Pages基点のlab成果物も同じスクリプトで検証する。
+
+操作レビューで、手動の仮配置直後に成功時間が計上される問題を修正。「この位置で確定」までを位置合わせ時間として記録する。遮蔽後の画像再認識は新規成功と区別する。再投影残差にはXY方向も保存し、同じ目印・画面寸法・ワールドで初回からの変化をpxで記録する。外部レビューCLIは既定モデル非対応となり、代替モデルへの差分・テストログ送信は自動承認で拒否された。ローカルで実装を再確認し、型検査、oxlint、回帰試験を実行した。
+
+12/3 02:08 JST時点でWorkersビルドは成功。GitHub Actionsは公式障害発生中でPRのActions結果が当時未生成。後続ステータスはPR Checksを参照。[公式インシデント](https://stspg.io/1vhl5mtky7g3)。端末内での実建造物追跡、精度、発熱・メモリ、公開採用の判断は当日試行の対象。

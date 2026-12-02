@@ -63,6 +63,8 @@ export function mount() {
     frozen: Frame | null = null,
     task: 'fit' | 'check' = 'fit',
     stillSource: HTMLCanvasElement | null = null;
+  let manualEditing = false;
+  const initialResiduals = new Map<string, UV>();
   let capPending: Promise<unknown> | null = null;
   const active = () => !stage.hidden;
   const guide = (s: string) => say('guide', s);
@@ -74,6 +76,9 @@ export function mount() {
     }
   };
   function unplace() {
+    manualEditing = false;
+    say('align', '位置合わせ');
+    initialResiduals.clear();
     base = candidate = null;
     anchor.visible = false;
     targetSeen = false;
@@ -148,8 +153,8 @@ export function mount() {
     const rows = await read<Trial[]>('records');
     say('saved', rows.length + ' 件をこの端末に保存しています。');
   }
-  function beginRecord() {
-    rec.start(sel('site').value, mode, p, build);
+  function beginRecord(origin = performance.now()) {
+    rec.start(sel('site').value, mode, p, build, origin);
     rec.mark('record-start');
     say('record', '記録終了・保存');
   }
@@ -173,8 +178,8 @@ export function mount() {
     await lastSave;
     say('message', '実験を終了しました。保存した試行は「実験結果・書き出し」から確認できます。');
   }
-  function startUI() {
-    startedAt = performance.now();
+  function startUI(origin = performance.now()) {
+    startedAt = origin;
     readySeen = false;
     unplace();
     frame = null;
@@ -198,8 +203,8 @@ export function mount() {
     sel('condition').selectedIndex = 0;
     fillAdjust('adj-', p.adjust);
     input('visible').checked = true;
-    beginRecord();
-    rec.mark('ar-start');
+    beginRecord(origin);
+    rec.mark('ar-start', { permissionWaitMs: Math.round(performance.now() - origin) });
     checkpoint();
     setState('初期化中');
     guide('床と建物の角が見えるように、端末をゆっくり左右に動かしてください。');
@@ -250,7 +255,7 @@ export function mount() {
       guide('画面の向きまたは追跡状態が変わりました。撮り直してください。');
     }
     frame = f;
-    setState(base ? '追跡中' : '位置合わせ待ち');
+    setState(manualEditing ? '位置調整中' : base ? '追跡中' : '位置合わせ待ち');
     if (now - lastSample >= 200) {
       const ms = frames ? frameSum / frames : null,
         fps = ms ? 1000 / ms : null;
@@ -282,7 +287,7 @@ export function mount() {
       frames = frameSum = 0;
       lastSample = now;
     }
-    if (auto && !base && !candidate && !snapshot && !dialog.open && now - lastMatch > 900) {
+    if (mode === 'D' && auto && !base && !candidate && !snapshot && !dialog.open && now - lastMatch > 900) {
       lastMatch = now;
       snapshot = detect;
     }
@@ -322,7 +327,7 @@ export function mount() {
   }
   sel('site').addEventListener('change', initialDistance);
   sel('model').addEventListener('change', initialDistance);
-  async function launch() {
+  async function launch(origin = performance.now()) {
     const n = ++generation;
     await lastSave;
     if (n !== generation) return;
@@ -349,7 +354,7 @@ export function mount() {
         )
       )
         throw Error('ターゲット面から3 cm以上離れた独立検証点を登録してください。');
-      startUI();
+      startUI(origin);
       const xr = await loadXR();
       if (n !== generation || !active()) return;
       const [newModel, engine, target] = await Promise.all([
@@ -449,9 +454,12 @@ export function mount() {
               new T.Quaternion().copy(d.rotation),
               new T.Vector3(1, 1, 1),
             );
-            aligned(m.multiply(transform(p.target.modelFromTarget).invert()), 'image', {
-              observedWidth: observed,
-            });
+            const corrected = m.multiply(transform(p.target.modelFromTarget).invert());
+            if (base) {
+              base = corrected;
+              apply();
+              rec.mark('image-correction', { matrix: base.toArray(), observedWidth: observed });
+            } else aligned(corrected, 'image', { observedWidth: observed });
             targetSeen = true;
           },
         });
@@ -472,6 +480,7 @@ export function mount() {
   }
   start.onclick = () => {
     if (capPending) return; // iOS requests require the original user gesture.
+    const origin = performance.now();
     type Permission = { requestPermission?: () => Promise<string> };
     const sensors = window as typeof window & {
       DeviceMotionEvent?: Permission;
@@ -483,7 +492,7 @@ export function mount() {
     capPending = Promise.all(permissions)
       .then((values) => {
         if (values.includes('denied')) throw Error('動作と方向のアクセスを許可して再試行してください。');
-        return launch();
+        return launch(origin);
       })
       .catch((e) => say('message', message(e)))
       .finally(() => {
@@ -504,7 +513,8 @@ export function mount() {
   }
   function freeze(which: 'fit' | 'check') {
     if (!frame) throw Error('追跡が安定してから撮影してください。');
-    if (which === 'check' && !base && !candidate) throw Error('最初に位置合わせしてください。');
+    if (which === 'check' && (manualEditing || (!base && !candidate)))
+      throw Error('最初に位置合わせしてください。');
     targets =
       which === 'fit'
         ? [...p.points.filter((l) => !l.check), ...p.points.filter((l) => l.check)]
@@ -549,15 +559,26 @@ export function mount() {
             )
           : null;
       const pose = result?.world ?? candidate ?? base!.clone().multiply(transform(adjustment('adj-')));
-      const errors = targets.slice(nFit).map((l, i) => {
+      const residuals = targets.slice(nFit).map((l, i): UV => {
         const uv = pixel(l.xyz, pose, f);
-        return Math.hypot(uv[0] - taps[nFit + i][0], uv[1] - taps[nFit + i][1]);
+        return [uv[0] - taps[nFit + i][0], uv[1] - taps[nFit + i][1]];
+      });
+      const errors = residuals.map((v) => Math.hypot(...v));
+      const keys = targets
+        .slice(nFit)
+        .map((l) => JSON.stringify([l.name, l.xyz, f.width, f.height, f.epoch]));
+      const driftPx = residuals.map((v, i) => {
+        const origin = initialResiduals.get(keys[i]);
+        return origin ? Math.hypot(v[0] - origin[0], v[1] - origin[1]) : null;
       });
       const ratio = Math.max(...errors) / Math.min(f.width, f.height);
       rec.mark('validation', {
         condition: sel('condition').value,
         errorsPx: errors,
+        residualsPx: residuals,
+        driftPx,
         fractionShort: ratio,
+        maxDriftPx: driftPx.every((v): v is number => v !== null) ? Math.max(...driftPx) : null,
         atAlignedMs: alignedAt === null ? null : Math.round(performance.now() - alignedAt),
         fitRmsPx: result?.rms ?? null,
         frame: {
@@ -579,6 +600,10 @@ export function mount() {
         );
       if (result) aligned(pose, 'pnp', { rmsPx: result.rms, inliers: result.inliers });
       else if (candidate) aligned(pose, 'orb');
+      if (sel('condition').value === '配置直後')
+        keys.forEach((k, i) => {
+          if (!initialResiduals.has(k)) initialResiduals.set(k, residuals[i]);
+        });
       guide(
         '独立点の最大ずれ ' +
           Math.max(...errors).toFixed(1) +
@@ -602,6 +627,12 @@ export function mount() {
   dialog.oncancel = dismiss;
   act('align', () => {
     if (!frame) throw Error('端末をゆっくり動かして追跡開始を待ってください。');
+    if (mode === 'A' && manualEditing && base) {
+      manualEditing = false;
+      say('align', '位置合わせ');
+      aligned(base, 'manual', { adjust: adjustment('adj-') });
+      return;
+    }
     unplace();
     arm(mode);
     if (mode === 'A') {
@@ -614,9 +645,13 @@ export function mount() {
       if (!Number.isFinite(distance) || distance <= 0) throw Error('正の配置距離を入力してください。');
       const point = pos.clone().addScaledVector(dir, distance);
       point.y = 0;
-      aligned(new T.Matrix4().makeRotationY(Math.atan2(-dir.x, -dir.z)).setPosition(point), 'manual', {
-        distance,
-      });
+      base = new T.Matrix4().makeRotationY(Math.atan2(-dir.x, -dir.z)).setPosition(point);
+      manualEditing = true;
+      apply();
+      rec.mark('manual-preview', { distance });
+      say('align', 'この位置で確定');
+      setState('位置調整中');
+      guide('「操作・記録」で位置・角度を合わせ、「この位置で確定」を押してください。');
     } else if (mode === 'B') freeze('fit');
     else {
       candidate = null;

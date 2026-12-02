@@ -97,6 +97,8 @@ test('building records a real gate model with fixed manual pose and classifies c
   await page.locator('#start').click();
   await expect(page.locator('#state')).toHaveText('位置合わせ待ち', { timeout: 20000 });
   await page.locator('#align').click();
+  await expect(page.locator('#state')).toHaveText('位置調整中');
+  await page.getByRole('button', { name: 'この位置で確定' }).click();
   await expect(page.locator('#state')).toHaveText('追跡中');
   await page.locator('#tools').click();
   await page.locator('#animate').click();
@@ -168,13 +170,11 @@ for (const method of ['C', 'D'])
         points: [{ name: 'rear', xyz: [0, 1, -0.5], check: true }],
         target: { image: png, width: 2, modelFromTarget: { ...adjust, y: 1, z: 0.5 } },
       };
-      await page
-        .locator('#import-profile')
-        .setInputFiles({
-          name: 'calibration.json',
-          mimeType: 'application/json',
-          buffer: Buffer.from(JSON.stringify(profile)),
-        });
+      await page.locator('#import-profile').setInputFiles({
+        name: 'calibration.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(profile)),
+      });
       await expect(page.locator('#message')).toContainText('読み込みました');
       await page.locator('#method').selectOption(method);
       await page.locator('#start').click();

@@ -64,9 +64,9 @@ export class Recorder {
     this.pending = this.pending.catch(() => {}).then(() => put('records', copy.id, copy));
     return this.pending;
   }
-  start(site: string, method: string, p: Profile, build: string) {
+  start(site: string, method: string, p: Profile, build: string, origin = performance.now()) {
     const { reference: _ref, target, ...profile } = structuredClone(p);
-    this.zero = performance.now();
+    this.zero = origin;
     this.trial = {
       id: crypto.randomUUID(),
       site,
@@ -76,7 +76,7 @@ export class Recorder {
       engine: method.startsWith('E-') ? method : '8thwall/engine-binary@1.0.0',
       cv: ['B', 'D'].includes(method) ? 'OpenCV 4.12.0' : 'unused',
       profile: { ...profile, targetWidth: target?.width, modelFromTarget: target?.modelFromTarget },
-      started: new Date().toISOString(),
+      started: new Date(Date.now() - (performance.now() - origin)).toISOString(),
       events: [],
       note: '',
     };

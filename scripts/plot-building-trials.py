@@ -7,7 +7,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 def plot(trials, output):
-    fig, axes = plt.subplots(3, 3, figsize=(13, 10), layout="constrained")
+    fig, axes = plt.subplots(4, 3, figsize=(13, 13), layout="constrained")
     metrics = [
         ("ready", "initMs", "Initialization (s)", .001),
         ("aligned", "alignmentMs", "Alignment (s)", .001),
@@ -17,6 +17,9 @@ def plot(trials, output):
         ("observation", "scaleError", "Measured scale error (%)", 100),
         ("recovered", "ms", "Tracking recovery (s)", .001),
         ("orb-candidate", "automaticMs", "Automatic candidate (s)", .001),
+        ("validation", "maxDriftPx", "Drift from first check (px)", 1),
+        ("pose", "frameMs", "Frame interval (ms)", 1),
+        ("orb-candidate", "processingMs", "Recognition processing (ms)", 1),
     ]
     groups = sorted({(t["site"], t["method"]) for t in trials})
     for ax, (event, key, title, scale) in zip(axes.flat, metrics):
