@@ -1,0 +1,19 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import CameraExperiment from '../../components/lab/CameraExperiment.astro';
+import { withBase } from '../../lib/paths';
+---
+<BaseLayout title="室内でカメラの画角を測る" noindex>
+  <main>
+    <a href={withBase('/lab/compare/')}>← AR方式の比較</a>
+    <h1>室内でカメラの画角を測る</h1>
+    <p>横幅を測った紙と巻き尺を用意してください。背面カメラだけで、画角を補正すると別の距離でも紙の幅が合うかを試せます。映像は端末内で処理します。</p>
+    <CameraExperiment cameraOnly />
+    <p>水門モデルのずれを測るときは、方式Cを開き、使う向き・倍率であらためて測定します。</p>
+  </main>
+</BaseLayout>
+<style>
+  main { max-width: 38rem; margin: 0 auto; padding: 2rem 1.1rem; }
+  h1 { font-size: clamp(1.45rem, 5vw, 2rem); }
+  p { line-height: 1.65; }
+</style>

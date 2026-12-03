@@ -31,6 +31,8 @@ const patterns = [
         {patterns.map((p) => <li><a href={withBase(`/lab/ar/${p.id}/?loc=heigawa-suimon&placement=indoor`)}>{p.name}</a></li>)}
       </ul>
     </section>
+    <p>方式Cでは「画角・ずれを測る」から、紙の実寸を使った補正と、歩いた後の門柱の位置ずれを比較できます。幅を測った紙と巻き尺を用意してください。</p>
+    <p><a href={withBase('/lab/camera/')}>位置情報を使わずに、室内でカメラの画角を測る</a></p>
     <div id="comparison-map" aria-label="検証地点の地図"></div>
     {sites.map((site) => (
       <section id={site.id} aria-labelledby={`title-${site.id}`} tabindex="-1"
