@@ -15,6 +15,7 @@
 
   const ALIGN_MAX_DISTANCE_METERS = 300;
   const TAP_MOVE_THRESHOLD_PX = 10;
+  const gpsReady = $derived($arState.gpsAccuracy !== null && $arState.gpsAccuracy <= $arState.gpsAccuracyLimit);
 
   let starting = $state(false);
 
@@ -73,7 +74,7 @@
     if (!pointerDown) return;
     pointerDown = false;
     (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-    if (!moved) confirmTap();
+    if (!onsite && !moved) confirmTap();
   }
 
   function onPointerCancel(): void {
@@ -86,7 +87,7 @@
     <div class="inner">
       <div class="big-icon">🌊</div>
       <h2>{onsite ? '宮古市・閉伊川水門の現地AR' : indoor ? '屋内の固定地点に水門を表示します' : '建物にモデルの輪郭を重ねます'}</h2>
-      <p>{onsite ? '水門から300 m以内の見通しのよい場所で、画面の輪郭を実物に合わせます。' : '体験には以下の許可が必要です。次の画面で許可してください。'}</p>
+      <p>{onsite ? '水門から300 m以内で開始してください。GPSで水門を表示し、柱と橋の輪郭を実物に合わせて固定します。' : '体験には以下の許可が必要です。次の画面で許可してください。'}</p>
       <div class="permission-list">
         📷 <b>カメラ</b> — 現実の風景にモデルを重ねるため<br />
         📍 <b>位置情報</b> — あなたと建物の位置関係を計算するため<br />
@@ -124,20 +125,27 @@
 
 {#if $arState.stage === 'aligning'}
   <section>
-    <div class="guide-banner">輪郭を実物に合わせてタップ</div>
+    <div class="guide-banner">{onsite ? '水門の柱に輪郭を重ねる' : '輪郭を実物に合わせてタップ'}</div>
     <div class="bottom-panel">
-      <div class="hint small">体を回して輪郭を実物に重ねる / 上下ドラッグで高さ調整</div>
+      {#if onsite}
+        <p class="hint">スマホを左右に向けて柱を重ね、画面を上下になぞって橋の高さを合わせます。</p>
+        {#if !gpsReady}
+          <p class="hint" role="status">測位の回復を待っています（目安 {$arState.gpsAccuracyLimit} m以内）。</p>
+        {/if}
+        <button type="button" class="primary-button" onclick={confirmTap} disabled={!gpsReady}>この位置で確定</button>
+      {:else}
+        <div class="hint small">体を回して輪郭を実物に重ねる / 上下ドラッグで高さ調整</div>
+      {/if}
     </div>
-    <div
+    <svelte:element this={onsite ? 'div' : 'button'} role={onsite ? 'presentation' : 'button'}
       id="align-touch-layer"
-      role="button"
-      tabindex="0"
-      aria-label="タップして位置合わせを確定、上下ドラッグで高さ調整"
+      onclick={(e: MouseEvent) => { if (!onsite && e.detail === 0) confirmTap(); }}
+      aria-label={onsite ? undefined : 'タップして位置合わせを確定、上下ドラッグで高さ調整'}
       onpointerdown={onPointerDown}
       onpointermove={onPointerMove}
       onpointerup={onPointerUp}
       onpointercancel={onPointerCancel}
-    ></div>
+    />
   </section>
 {/if}
 
@@ -297,6 +305,11 @@
     white-space: nowrap;
   }
   #align-touch-layer {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
     position: fixed;
     inset: 0;
     z-index: 9000;
