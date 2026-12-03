@@ -27,7 +27,7 @@
 | 成果物 | `INCLUDE_LAB=1` でビルド | `INCLUDE_LAB` を指定せずビルド |
 | 平面AR | `/ar/place/` | GitHub Pagesは `/ARv2/ar/place/`、Cloudflareは `/ar/place/` |
 | カメラなし | `/viewer/` | GitHub Pagesは `/ARv2/viewer/` |
-| GPS比較 | `/lab/compare/`、`/lab/ar/...` が使える | `/lab/` は公開しない。現地ARは現在未公開 |
+| GPS比較 | `/lab/compare/`、`/lab/ar/...` が使える | `/ar/onsite/` で宮古の水門を表示する |
 | 検証用建物 | 第二地域連携棟の仮モデルがある | モデルと地点設定を出力しない |
 | 補正設定 | 地点設定の `debug:true` を利用できる | 出力される地点設定は `debug:false`(ビルド時に強制) |
 | 同じ版か | `build-info.json` の `commit` を記録 | 同じ `commit` で比較。`hasTrackedChanges:false` も確認 |
@@ -121,14 +121,14 @@ npm run verify-placement -- --url https://haruto-sa.github.io/ARv2/ --expect pro
 
 ## 5. 現地の実物大モデルを確認する場合
 
-これは机上の平面ARとは別の検証です。現在はデモの `/lab/` に比較用の位置情報ARがあり、公開版 `/ar/onsite` は未実装です。
+宮古の公開版 `/ar/onsite/` を開き、水門から300 m以内でカメラ・位置情報・モーションを許可します。GPS精度が15 m以内になったら、実物に輪郭を合わせてタップします。高さは上下ドラッグで調整できます。[方式と地点設定の根拠](eval/decision.md)
 
 - デモで `/lab/ar/locar?loc=lab-chiiki2`、`/lab/ar/arjs?loc=lab-chiiki2`、`/lab/ar/deviceorientation?loc=lab-chiiki2&debug=1` を同じ場所で比較します。
 - 第二地域連携棟のモデルは既存の仮モデルを復元したものです。高さ6mは仮定なので、実高さの合否判定に使いません。建物の外形・配置位置の比較に限定します。
 - GPSの精度、カメラ位置、方位、モデルの原点、設定の緯度経度・高さ・向き・補正量を記録します。URLで座標を上書きした場合と、補正UIの一時値も別に記録します。
 - [仕様書 §4.2](ar-spec.md#42-張り付きの評価指標)に従い、30m地点での角のずれ、60秒のドリフト、20m歩いて戻ったずれ、カメラ追従、起動時間、5回中の成功回数を測ります。
 - 補正UIは値を探すためのものです。確定値を地点JSONへ転記し、再ビルドした成果物で再検証します。
-- 本物の閉伊川水門の実測位置・実寸・方位、採用する追跡方式は現地で別途確定が必要です。机上ARの20cmやGPSだけの表示成功から、現地精度を推定しないでください。
+- 閉伊川水門での重なりの誤差、GPSの偏り、合わせ直し後の再現性は現地で測定します。机上ARの20cmやGPSだけの表示成功から、現地精度を推定しないでください。
 
 ## 記録と判定
 
@@ -137,3 +137,5 @@ npm run verify-placement -- --url https://haruto-sa.github.io/ARv2/ --expect pro
 自動テストではWebXRの実空間追跡、OSのQuick Look起動、実寸精度を実証できません。2026-10-11には利用者によるスマホ動作確認の報告がありますが、今回の変更後の実機計測結果は未記録です。
 
 WebXRの操作UIの範囲とタップ抑制は[W3C DOM Overlays仕様](https://www.w3.org/TR/webxr-dom-overlays-1/)を参照しています。Quick Lookは[Apple公式説明](https://developer.apple.com/quick-look-gallery/)を参照してください。
+
+比較用ビルドの方式Cでは、カメラの画角を実測し、同じ視点で既定値と比較できます。室内での準備、60秒静止・歩行・一時遮蔽後の採点、判定不能の数え方は[画角と位置ずれの実験手順](changes/2026-12-02-ar-accuracy-experiment.md)を参照してください。

@@ -5,8 +5,8 @@
 // モデルの transform は呼び出し側(main.ts)が設定ファイルから決める。
 
 import * as THREE from 'three';
-import * as LocAR from 'locar';
-import { calcDistanceMeters } from '../../lib/geo/geodesy';
+import { DeviceOrientationControls, LocAR, Webcam } from 'locar';
+import { calcDistanceMeters, siteProjection } from '../../lib/geo/geodesy';
 
 export type LatLon = {
   lat: number;
@@ -18,8 +18,6 @@ const ORIENTATION_WATCHDOG_MS = 5000;
 const TOUCH_SENSITIVITY = 0.004;
 const PITCH_LIMIT = Math.PI * 0.45;
 const GPS_SMOOTHING_WINDOW = 8;
-const GPS_INITIAL_SAMPLE_COUNT = 3;
-const GPS_ACCEPT_ACCURACY_MULTIPLIER = 1.5;
 const GPS_POSITION_DEADBAND_METERS = 1.5;
 const GPS_ACCURACY_IMPROVEMENT_METERS = 8;
 const GPS_DYNAMIC_DEADBAND_ACCURACY_FACTOR = 0.5;
@@ -41,8 +39,11 @@ type GpsSample = {
 };
 
 export type LocationSceneOptions = {
+  onGpsWait?: (message: string) => void;
+  site: { latitude: number; longitude: number };
   gpsMinDistance?: number;
   gpsMinAccuracy?: number;
+  localHeight?: boolean;
   videoElementId?: string;
   facingMode?: 'environment' | 'user';
 };
@@ -53,9 +54,9 @@ export class LocationScene {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
-  private locationBased: LocAR.LocationBased | null = null;
-  private webcam: LocAR.Webcam | null = null;
-  private deviceControls: LocAR.DeviceOrientationControls | null = null;
+  private locationBased: LocAR | null = null;
+  private webcam: Webcam | null = null;
+  private deviceControls: DeviceOrientationControls | null = null;
   private videoElement: HTMLVideoElement | null;
   private pendingAdds: PendingPlacement[] = [];
   private animationFrameId = 0;
@@ -65,6 +66,7 @@ export class LocationScene {
   private readonly handleBeforeUnload = () => this.dispose();
   private readonly gpsMinDistance: number;
   private readonly gpsMinAccuracy: number;
+  private readonly localHeight: boolean;
   private geolocationWatchId: number | null = null;
   private gpsCallbacks: Array<(pos: { latitude: number; longitude: number; accuracy: number; altitude: number | null }) => void> = [];
   private webcamStatusCallbacks: Array<(status: { ok: boolean; code?: string; message?: string }) => void> = [];
@@ -85,7 +87,8 @@ export class LocationScene {
   private touchPrevX = 0;
   private touchPrevY = 0;
 
-  constructor(options: LocationSceneOptions = {}) {
+  constructor(options: LocationSceneOptions) {
+    this.localHeight = options.localHeight ?? false;
     this.gpsMinDistance = options.gpsMinDistance ?? 3;
     this.gpsMinAccuracy = options.gpsMinAccuracy ?? 60;
 
@@ -130,7 +133,7 @@ export class LocationScene {
 
     const facingMode = options.facingMode ?? 'environment';
     const videoSelector = this.videoElement ? `#${this.videoElement.id}` : undefined;
-    this.webcam = new LocAR.Webcam({ video: { facingMode } }, videoSelector);
+    this.webcam = new Webcam({ video: { facingMode } }, videoSelector);
     if (this.webcam.on) {
       this.webcam.on('webcamstarted', () => {
         if (this.videoElement) {
@@ -149,13 +152,14 @@ export class LocationScene {
       });
     }
 
-    this.locationBased = new LocAR.LocationBased(this.scene, this.camera, {
+    this.locationBased = new LocAR(this.scene, this.camera, {
       gpsMinDistance: this.gpsMinDistance,
       gpsMinAccuracy: this.gpsMinAccuracy,
     });
-    this.startGeolocationWatch();
+    this.locationBased.setProjection(siteProjection(options.site.latitude, options.site.longitude));
+    this.startGeolocationWatch(options.onGpsWait);
 
-    this.deviceControls = new LocAR.DeviceOrientationControls(this.camera, {
+    this.deviceControls = new DeviceOrientationControls(this.camera, {
       enablePermissionDialog: false,
     });
     this.deviceControls.init();
@@ -216,8 +220,9 @@ export class LocationScene {
 
   // --- GPS filtering ---
 
-  private startGeolocationWatch(): void {
+  private startGeolocationWatch(report?: (message: string) => void): void {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      report?.('このブラウザは位置情報に対応していません。');
       console.warn('[LocationScene] Geolocation API が利用できません');
       return;
     }
@@ -225,9 +230,14 @@ export class LocationScene {
     try {
       this.geolocationWatchId = navigator.geolocation.watchPosition(
         (position) => {
+          if (position.coords.accuracy > this.gpsMinAccuracy)
+            report?.(`GPSの精度は約${Math.round(position.coords.accuracy)} mです。${this.gpsMinAccuracy} m以内の測位を待っています。`);
           this.handleGpsPosition(position);
         },
         (error) => {
+          report?.(error.code === 1
+            ? '位置情報が許可されていません。ブラウザの設定で許可して開き直してください。'
+            : '現在地を取得できません。空が見える場所で再測位を待ってください。');
           console.warn('[LocationScene] GPS 取得中にエラーが発生しました', error);
         },
         {
@@ -251,6 +261,11 @@ export class LocationScene {
         altitude:
           typeof coords.altitude === 'number' && Number.isFinite(coords.altitude) ? coords.altitude : null,
       };
+      if (!Number.isFinite(coords.accuracy) || coords.accuracy > this.gpsMinAccuracy) return;
+      const previous = this.lastInjectedGps;
+      if (previous && calcDistanceMeters(previous.latitude, previous.longitude, raw.latitude, raw.longitude) > previous.accuracy + raw.accuracy) {
+        this.gpsSamples = [];
+      }
       const data = this.smoothGps(raw);
       if (!this.shouldInjectGps(raw, data)) return;
       this.injectGps(data);
@@ -260,14 +275,7 @@ export class LocationScene {
   }
 
   private shouldInjectGps(raw: GpsSample, smoothed: GpsSample): boolean {
-    const allowedAccuracy = this.lastInjectedGps ? this.gpsMinAccuracy : this.gpsMinAccuracy * GPS_ACCEPT_ACCURACY_MULTIPLIER;
-    if (raw.accuracy > allowedAccuracy) {
-      return false;
-    }
-
-    if (!this.lastInjectedGps) {
-      return this.gpsSamples.length >= GPS_INITIAL_SAMPLE_COUNT;
-    }
+    if (!this.lastInjectedGps) return true;
 
     const moved = calcDistanceMeters(
       this.lastInjectedGps.latitude,
@@ -292,7 +300,7 @@ export class LocationScene {
     }
 
     this.flushPendingAdds();
-    this.updateCameraElevation(data.altitude);
+    if (!this.localHeight) this.updateCameraElevation(data.altitude);
 
     for (const cb of this.gpsCallbacks) {
       cb(data);

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { isIndoorPlacement } from '../../../lib/ar/indoorPlacement';
+  const { onsite = false }: { onsite?: boolean } = $props();
+  const indoor = $derived(!onsite && isIndoorPlacement());
   import { arState } from '../state';
   import {
     handleStart,
@@ -12,13 +15,14 @@
 
   const ALIGN_MAX_DISTANCE_METERS = 300;
   const TAP_MOVE_THRESHOLD_PX = 10;
+  const gpsReady = $derived($arState.gpsAccuracy !== null && $arState.gpsAccuracy <= $arState.gpsAccuracyLimit);
 
   let starting = $state(false);
 
   async function onStartClick(): Promise<void> {
     starting = true;
     try {
-      await handleStart();
+      await handleStart(onsite);
     } finally {
       starting = false;
     }
@@ -70,7 +74,7 @@
     if (!pointerDown) return;
     pointerDown = false;
     (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-    if (!moved) confirmTap();
+    if (!onsite && !moved) confirmTap();
   }
 
   function onPointerCancel(): void {
@@ -79,27 +83,27 @@
 </script>
 
 {#if $arState.stage === 'intro'}
-  <section class="fullscreen-panel">
+  <section class="fullscreen-panel" class:onsite>
     <div class="inner">
       <div class="big-icon">🌊</div>
-      <h2>実物の水門にARを重ねます</h2>
-      <p>体験には以下の許可が必要です。次の画面で許可してください。</p>
+      <h2>{onsite ? '宮古市・閉伊川水門の現地AR' : indoor ? '屋内の固定地点に水門を表示します' : '建物にモデルの輪郭を重ねます'}</h2>
+      <p>{onsite ? '水門から300 m以内で開始してください。GPSで水門を表示し、柱と橋の輪郭を実物に合わせて固定します。' : '体験には以下の許可が必要です。次の画面で許可してください。'}</p>
       <div class="permission-list">
         📷 <b>カメラ</b> — 現実の風景にモデルを重ねるため<br />
-        📍 <b>位置情報</b> — あなたと水門の位置関係を計算するため<br />
+        📍 <b>位置情報</b> — あなたと建物の位置関係を計算するため<br />
         📱 <b>モーションセンサー</b> — 端末の向きを検出するため
       </div>
       <button type="button" class="primary-button" onclick={onStartClick} disabled={starting}>開始する</button>
-      <p class="intro-note">屋外の見通しの良い場所でご利用ください</p>
+      <p class="intro-note">{indoor ? '固定時と同じ方向にカメラを向けてください。' : '屋外の見通しの良い場所でご利用ください'}</p>
     </div>
   </section>
 {/if}
 
 {#if $arState.stage === 'gps-acquiring'}
   <section class="bottom-panel">
-    <div class="hint"><span class="spinner"></span>現在地を取得しています…</div>
+    {#if $arState.resumeVideo}<button class="primary-button" onclick={$arState.resumeVideo}>カメラ映像を表示</button>{:else}<div class="hint"><span class="spinner"></span>カメラと現在地を取得しています…</div>{/if}
     <div class="sub">
-      GPS精度: {$arState.gpsAccuracy != null ? `${$arState.gpsAccuracy.toFixed(1)} m` : '--'}(30 m 以下で開始)
+      GPS精度: {$arState.gpsAccuracy != null ? `${$arState.gpsAccuracy.toFixed(1)} m` : '--'}{indoor ? '（屋内検証）' : `（${$arState.gpsAccuracyLimit} m 以下で開始）`}
     </div>
   </section>
 {/if}
@@ -108,6 +112,9 @@
   <section class="bottom-panel">
     <div class="hint">対象の方向にカメラを向けてください</div>
     <div class="coarse-info">{coarseInfoText}</div>
+    {#if !onsite && $arState.gpsAccuracy != null}
+      <div class="hint small">GPS推定精度 約{Math.round($arState.gpsAccuracy)} m。輪郭を実物に合わせてください。</div>
+    {/if}
     <div class="button-row">
       <button type="button" class="primary-button" onclick={handleStartAlign} disabled={$arState.startAlignDisabled}>
         {startAlignLabel}
@@ -118,25 +125,35 @@
 
 {#if $arState.stage === 'aligning'}
   <section>
-    <div class="guide-banner">輪郭を実物に合わせてタップ</div>
+    <div class="guide-banner">{onsite ? '水門の柱に輪郭を重ねる' : '輪郭を実物に合わせてタップ'}</div>
     <div class="bottom-panel">
-      <div class="hint small">体を回して輪郭を実物に重ねる / 上下ドラッグで高さ調整</div>
+      {#if onsite}
+        <p class="hint">スマホを左右に向けて柱を重ね、画面を上下になぞって橋の高さを合わせます。</p>
+        {#if !gpsReady}
+          <p class="hint" role="status">測位の回復を待っています（目安 {$arState.gpsAccuracyLimit} m以内）。</p>
+        {/if}
+        <button type="button" class="primary-button" onclick={confirmTap} disabled={!gpsReady}>この位置で確定</button>
+      {:else}
+        <div class="hint small">体を回して輪郭を実物に重ねる / 上下ドラッグで高さ調整</div>
+      {/if}
     </div>
-    <div
+    <svelte:element this={onsite ? 'div' : 'button'} role={onsite ? 'presentation' : 'button'}
       id="align-touch-layer"
-      role="button"
-      tabindex="0"
-      aria-label="タップして位置合わせを確定、上下ドラッグで高さ調整"
+      onclick={(e: MouseEvent) => { if (!onsite && e.detail === 0) confirmTap(); }}
+      aria-label={onsite ? undefined : 'タップして位置合わせを確定、上下ドラッグで高さ調整'}
       onpointerdown={onPointerDown}
       onpointermove={onPointerMove}
       onpointerup={onPointerUp}
       onpointercancel={onPointerCancel}
-    ></div>
+    />
   </section>
 {/if}
 
 {#if $arState.stage === 'anchored'}
   <section class="bottom-panel">
+    {#if onsite && $arState.gpsAccuracy != null}
+      <div class="hint small">GPS推定精度 {$arState.gpsAccuracy.toFixed(1)} m{$arState.gpsAccuracy > $arState.gpsAccuracyLimit ? ' · 測位が改善するまで視点の位置を保持します' : ''}</div>
+    {/if}
     <div class="button-row">
       {#if $arState.hasAnim}
         <button type="button" class="primary-button" onclick={handleAnimToggle}>{animToggleLabel}</button>
@@ -147,7 +164,7 @@
 {/if}
 
 {#if $arState.stage === 'error'}
-  <section class="fullscreen-panel">
+  <section class="fullscreen-panel" class:onsite>
     <div class="inner">
       <div class="big-icon">⚠️</div>
       <h2>開始できませんでした</h2>
@@ -158,6 +175,7 @@
 {/if}
 
 <style>
+  .fullscreen-panel, .bottom-panel, .guide-banner { color: white; }
   .fullscreen-panel {
     position: fixed;
     inset: 0;
@@ -171,6 +189,16 @@
     transform: translate(-50%, -50%);
     width: min(86vw, 360px);
     text-align: center;
+  }
+  .fullscreen-panel.onsite {
+    display: grid;
+    place-items: safe center;
+    padding: max(58px, env(safe-area-inset-top)) 0 20px;
+    overflow-y: auto;
+  }
+  .fullscreen-panel.onsite .inner {
+    position: static;
+    transform: none;
   }
   .big-icon {
     font-size: 44px;
@@ -277,6 +305,11 @@
     white-space: nowrap;
   }
   #align-touch-layer {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
     position: fixed;
     inset: 0;
     z-index: 9000;

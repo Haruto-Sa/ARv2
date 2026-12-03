@@ -1,0 +1,15 @@
+---
+import { withBase } from '../lib/paths';
+---
+<a id="building-trial-return" href={withBase('/lab/building/')} hidden>実験に戻る</a>
+<script>
+  const back = document.querySelector<HTMLAnchorElement>('#building-trial-return')!;
+  const id = new URLSearchParams(location.search).get('trial');
+  if (id && /^[a-f\d-]{36}$/i.test(id)) {
+    back.search = new URLSearchParams({ trial: id }).toString();
+    back.hidden = false;
+  }
+</script>
+<style>
+  a:not([hidden]) { position:fixed; z-index:15001; top:max(8px,env(safe-area-inset-top));right:8px; padding:8px 12px; color:white; background:#14251e; border-radius:6px; }
+</style>

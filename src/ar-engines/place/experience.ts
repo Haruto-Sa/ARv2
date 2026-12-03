@@ -115,7 +115,7 @@ export async function mountPlacementExperience(root: HTMLElement) {
     const settings = validatePlacementConfig(await placementResponse.json() as PlacementConfig);
     const loaded = await loadModel(withBase(config.modelPath));
     if (disposed) { disposeResources(loaded.root); return; }
-    const { model, width, height } = preparePlacementModel(loaded.root, config.yawDeg);
+    const { model, width, height } = preparePlacementModel(loaded.root, settings.displayYawDeg ?? config.yawDeg);
     placement.add(model);
     camera = new THREE.PerspectiveCamera(50, root.clientWidth / root.clientHeight, 0.01, 1000);
     const viewCamera = camera;

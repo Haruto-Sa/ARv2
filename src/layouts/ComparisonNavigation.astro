@@ -1,0 +1,33 @@
+---
+import { withBase } from '../lib/paths';
+---
+<nav aria-label="ARの検証">
+  <a id="comparison-return" data-building={withBase('/lab/building/')} href={withBase('/lab/compare/')}>方式を選び直す</a>
+  <a id="photo-alternative" hidden>GPSを使わず写真で合わせる</a>
+  <output id="target-direction"></output>
+</nav>
+<script>
+  const back = document.querySelector<HTMLAnchorElement>('#comparison-return')!;
+  const params = new URLSearchParams(location.search);
+  const trial = params.get('trial');
+  if (trial) {
+    back.href = back.dataset.building + '?trial=' + encodeURIComponent(trial);
+    back.textContent = '実験に戻る';
+    const photo = document.querySelector<HTMLAnchorElement>('#photo-alternative')!;
+    const site = params.get('loc') === 'heigawa-suimon' ? 'miyako' : 'campus';
+    photo.href = back.dataset.building + '?method=P&site=' + site;
+    photo.hidden = false;
+  }
+  const direction = document.querySelector<HTMLOutputElement>('#target-direction')!;
+  window.addEventListener('lab-target-direction', (event) => {
+    direction.textContent = (event as CustomEvent<string>).detail;
+  });
+</script>
+<style>
+  nav { position: fixed; top: max(8px, env(safe-area-inset-top)); right: 8px; z-index: 15000;
+    text-align: right; color: white; font-size: 13px; pointer-events: none; }
+  a, output:not(:empty) { display: block; width: fit-content; margin-left: auto; padding: 7px 10px;
+    border-radius: 5px; background: rgba(5, 20, 32, .88); }
+  a[hidden] { display:none; }
+  a { color: white; pointer-events: auto; }
+</style>

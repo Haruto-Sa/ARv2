@@ -20,11 +20,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { get } from 'svelte/store';
 import { LocationScene } from './engine';
-import { loadLocationConfig, applyLatLonOverride, type LocationConfig } from '../../lib/config/locationConfig';
+import { isIndoorPlacement, reportTargetDirection, loadComparisonLocation, requestOrientationAccess } from '../../lib/ar/indoorPlacement';
+import type { LocationConfig } from '../../lib/config/locationConfig';
 import { normalizeIntoOrigin } from '../../lib/model/normalizeModel';
 import { withBase } from '../../lib/paths';
 import { addModelDebugVisuals, addGroundGrid, logConfigSnapshot } from './debugHelpers';
-import { loadCorrectionDelta, saveCorrectionDelta, ZERO_DELTA, type CorrectionDelta } from './correctionUI';
+import { ZERO_DELTA, loadCorrectionDelta, saveCorrectionDelta, type CorrectionDelta } from './correctionUI';
 import { arState } from './state';
 
 // three.js/エンジンのインスタンスはリアクティブ store に乗せず、モジュール
@@ -36,44 +37,15 @@ let clock: THREE.Clock | null = null;
 let animLoopRunning = false;
 let audioEl: HTMLAudioElement | null = null;
 
-function resolveLocationId(): string {
-  const params = new URLSearchParams(window.location.search);
-  return params.get('loc') || 'heigawa-suimon';
-}
-
 export async function loadInitialConfig(): Promise<void> {
-  const locationId = resolveLocationId();
   try {
-    const result = await loadLocationConfig(withBase(`/config/locations/${locationId}.json`));
-    const config = applyLatLonOverride(result.config, new URLSearchParams(window.location.search));
-    const delta = loadCorrectionDelta();
+    const result = await loadComparisonLocation();
+    const config = result.config;
+    const delta = isIndoorPlacement() ? ZERO_DELTA : loadCorrectionDelta();
     arState.update((s) => ({ ...s, config, issues: result.issues, delta, effectiveScale: s.finalScale * (delta.scaleMul || 1) }));
   } catch (err) {
     arState.update((s) => ({ ...s, configError: String((err as Error).message || err) }));
   }
-}
-
-async function requestSensorPermissions(): Promise<boolean> {
-  let ok = false;
-  try {
-    const DOE = (window as any).DeviceOrientationEvent;
-    if (DOE && typeof DOE.requestPermission === 'function') {
-      ok = (await DOE.requestPermission()) === 'granted';
-    } else {
-      ok = true; // 許可不要のブラウザ
-    }
-  } catch (e) {
-    console.warn('[controller] DeviceOrientation 許可が得られませんでした:', e);
-  }
-  try {
-    const DME = (window as any).DeviceMotionEvent;
-    if (DME && typeof DME.requestPermission === 'function') {
-      await DME.requestPermission();
-    }
-  } catch (e) {
-    console.warn('[controller] DeviceMotion 許可が得られませんでした:', e);
-  }
-  return ok;
 }
 
 // 設定の audio.path があれば再生(glTF は音声を持てないため別ファイル)。
@@ -121,13 +93,14 @@ export function startExperience(): void {
     return;
   }
 
+  const orientationAccess = requestOrientationAccess();
   arState.update((s) => ({ ...s, started: true }));
 
   buildAR(config);
   setupAudio(config);
 
   // 続けて方位センサー許可(iOS)。許可後にセンサー検出をやり直す。
-  requestSensorPermissions().then((granted) => {
+  orientationAccess.then((granted) => {
     if (granted && scene) scene.reconnectOrientation();
   });
 }
@@ -141,8 +114,11 @@ function buildAR(config: LocationConfig): void {
   }));
 
   scene = new LocationScene({
+    site: { latitude: config.latitude!, longitude: config.longitude! },
     gpsMinDistance: config.smoothing.ignoreSmallGpsMovementMeters,
     gpsMinAccuracy: config.smoothing.gpsMinAccuracy,
+    onGpsWait: (gpsMessage)=>arState.update(st=>({...st,gpsMessage})),
+    localHeight: config.altitudeReference === 'local-ground',
   });
 
   // カメラ起動の成否(生HTTP/権限拒否などで失敗したら理由を表示)。
@@ -159,6 +135,7 @@ function buildAR(config: LocationConfig): void {
 
   // GPS 取得状況(モデルは GPS 原点が決まるまで配置されない)。
   scene.onGpsUpdate((pos) => {
+    reportTargetDirection(config, pos.latitude, pos.longitude);
     const originReady = scene!.isOriginReady;
     arState.update((st) => ({
       ...st,

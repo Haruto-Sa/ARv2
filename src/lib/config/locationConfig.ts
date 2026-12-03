@@ -19,6 +19,7 @@ export type LocationConfig = {
   latitude: number | null;
   longitude: number | null;
   altitude: number;
+  altitudeReference?: 'local-ground' | 'geolocation';
   yawDeg: number;
   pitchDeg: number;
   rollDeg: number;
@@ -120,6 +121,7 @@ export function normalizeConfig(raw: unknown): LocationConfig {
     latitude: numOrNull(c.latitude),
     longitude: numOrNull(c.longitude),
     altitude: num(c.altitude, DEFAULTS.altitude),
+    altitudeReference: c.altitudeReference === 'local-ground' ? 'local-ground' : 'geolocation',
     yawDeg: num(c.yawDeg, DEFAULTS.yawDeg),
     pitchDeg: num(c.pitchDeg, DEFAULTS.pitchDeg),
     rollDeg: num(c.rollDeg, DEFAULTS.rollDeg),
@@ -170,6 +172,9 @@ export function validateConfig(config: LocationConfig): string[] {
   if (!config.modelPath) {
     issues.push('modelPath が未入力です。');
   }
+  if (config.targetHeightMeters !== null && config.targetHeightMeters <= 0) {
+    issues.push('targetHeightMeters は正の数で指定してください。');
+  }
   if (config.targetHeightMeters === null && (config.scale === null || config.scale <= 0)) {
     issues.push('targetHeightMeters が null かつ scale が不正です。どちらかで大きさを指定してください。');
   }
@@ -184,8 +189,8 @@ export function validateConfig(config: LocationConfig): string[] {
 }
 
 /** 設定ファイルを読み込み、正規化済みオブジェクトを返す。 */
-export async function loadLocationConfig(url: string): Promise<{ config: LocationConfig; issues: string[] }> {
-  const res = await fetch(url, { cache: 'no-store' });
+export async function loadLocationConfig(url: string, signal?: AbortSignal): Promise<{ config: LocationConfig; issues: string[] }> {
+  const res = await fetch(url, { cache: 'no-store', signal });
   if (!res.ok) {
     throw new Error(`設定ファイルの読み込みに失敗しました (${res.status}): ${url}`);
   }

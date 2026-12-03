@@ -1,9 +1,11 @@
 ---
+import ComparisonNavigation from '../../../layouts/ComparisonNavigation.astro';
 import ArPageLayout from '../../../layouts/ArPageLayout.astro';
 import IntroPanel from '../../../ar-engines/arjs/components/IntroPanel.svelte';
 ---
 
 <ArPageLayout title="水門 AR(Pattern B: AR.js)">
+  <ComparisonNavigation />
   <!--
     紹介UIはIntroPanel.svelteが担当。<a-scene>(A-Frame + AR.js)は「ARを開始」
     タップ後にcontroller.tsが動的生成する(モバイルのカメラ/方位許可はユーザー
@@ -12,3 +14,16 @@ import IntroPanel from '../../../ar-engines/arjs/components/IntroPanel.svelte';
   -->
   <IntroPanel client:only="svelte" />
 </ArPageLayout>
+
+<style is:global>
+  /* AR.js copies the landscape camera feed size and crop margins to body.
+     Keep the phone viewport fixed while the video is cropped inside it. */
+  body {
+    position: fixed;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+    overflow: hidden;
+  }
+</style>

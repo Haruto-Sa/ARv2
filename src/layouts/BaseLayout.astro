@@ -1,4 +1,6 @@
 ---
+import AppIcons from '../components/AppIcons.astro';
+
 interface Props {
   title: string;
   noindex?: boolean;
@@ -13,6 +15,7 @@ const { title, noindex = false } = Astro.props;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     {noindex && <meta name="robots" content="noindex,nofollow" />}
+    <AppIcons />
     <title>{title}</title>
   </head>
   <body>

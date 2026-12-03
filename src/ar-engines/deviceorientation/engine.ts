@@ -6,8 +6,8 @@
 // (パターン間の独立性を保つため、GPSスムージング等のロジックは重複を許容する)。
 
 import * as THREE from 'three';
-import * as LocAR from 'locar';
-import { calcDistanceMeters } from '../../lib/geo/geodesy';
+import { DeviceOrientationControls, LocAR } from 'locar';
+import { calcDistanceMeters, siteProjection } from '../../lib/geo/geodesy';
 import { yawCorrectionQuaternion } from '../../lib/alignment/heading';
 import { RelativeOrientationControls } from '../../lib/ar/RelativeOrientationControls';
 
@@ -16,8 +16,6 @@ const ORIENTATION_WATCHDOG_MS = 5000;
 const TOUCH_SENSITIVITY = 0.004;
 const PITCH_LIMIT = Math.PI * 0.45;
 const GPS_SMOOTHING_WINDOW = 8;
-const GPS_INITIAL_SAMPLE_COUNT = 3;
-const GPS_ACCEPT_ACCURACY_MULTIPLIER = 1.5;
 const GPS_POSITION_DEADBAND_METERS = 1.5;
 const GPS_ACCURACY_IMPROVEMENT_METERS = 8;
 const GPS_DYNAMIC_DEADBAND_ACCURACY_FACTOR = 0.5;
@@ -39,8 +37,14 @@ type GpsSample = {
 };
 
 export type LocationSceneOptions = {
+  site: { latitude: number; longitude: number };
   gpsMinDistance?: number;
   gpsMinAccuracy?: number;
+  localHeight?: boolean;
+  onCameraReady?: () => void;
+  onPlaybackBlocked?: (resume: () => void) => void;
+  onCameraError?: () => void;
+  onGpsDenied?: () => void;
   videoElementId?: string;
   facingMode?: 'environment' | 'user';
 };
@@ -51,25 +55,26 @@ export class LocationScene {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
-  private locationBased: LocAR.LocationBased | null = null;
-  private webcam: LocAR.Webcam | null = null;
-  private deviceControls: LocAR.DeviceOrientationControls | null = null;
+  private locationBased: LocAR | null = null;
+  private stream: MediaStream | null = null;
+  private deviceControls: DeviceOrientationControls | null = null;
   private videoElement: HTMLVideoElement | null;
   private pendingAdds: PendingPlacement[] = [];
   private animationFrameId = 0;
   private originReady = false;
   private isDisposed = false;
+  private previewCovered = false;
   private readonly handleResize = () => this.onResize();
   private readonly handleBeforeUnload = () => this.dispose();
   private readonly gpsMinDistance: number;
   private readonly gpsMinAccuracy: number;
+  private readonly localHeight: boolean;
   private geolocationWatchId: number | null = null;
   private gpsCallbacks: Array<(pos: GpsSample) => void> = [];
   private gpsSampleCallbacks: Array<(pos: GpsSample) => void> = [];
   private gpsSamples: GpsSample[] = [];
   private lastInjectedGps: GpsSample | null = null;
   private smoothedElevation: number | null = null;
-  private gpsInjectionPaused = false;
 
   // ヨー補正(シルエット合わせの確定値)。orientation 更新の「後」に premultiply する。
   // iOS では locar の DeviceOrientationControls が毎フレーム compass でヨーを
@@ -78,12 +83,13 @@ export class LocationScene {
   private yawCorrectionQuat: THREE.Quaternion | null = null;
   // 補正適用前のセンサ生姿勢(getCameraQuaternion が補正込みの値を合成するために保持)
   private readonly lastRawQuaternion = new THREE.Quaternion();
-  private relativeControls: RelativeOrientationControls | null = null;
+  private readonly relativeControls = new RelativeOrientationControls();
+  private useRelativeHeading = false;
   private beforeRenderCallbacks: Array<(deltaSeconds: number) => void> = [];
   private readonly renderClock = new THREE.Clock();
 
   private _orientationStatus: OrientationStatus = 'pending';
-  private orientationEventReceived = false;
+  private readonly sensorListeners = new AbortController();
   private orientationStatusCallbacks: Array<(status: OrientationStatus) => void> = [];
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -95,7 +101,8 @@ export class LocationScene {
   private touchPrevX = 0;
   private touchPrevY = 0;
 
-  constructor(options: LocationSceneOptions = {}) {
+  constructor(options: LocationSceneOptions) {
+    this.localHeight = options.localHeight ?? false;
     this.gpsMinDistance = options.gpsMinDistance ?? 3;
     this.gpsMinAccuracy = options.gpsMinAccuracy ?? 60;
 
@@ -130,32 +137,23 @@ export class LocationScene {
     canvas.style.backgroundColor = 'transparent';
     canvas.setAttribute('aria-hidden', 'true');
 
-    const facingMode = options.facingMode ?? 'environment';
-    const videoSelector = this.videoElement ? `#${this.videoElement.id}` : undefined;
-    this.webcam = new LocAR.Webcam({ video: { facingMode } }, videoSelector);
-    if (this.webcam.on) {
-      this.webcam.on('webcamstarted', () => {
-        if (this.videoElement) this.videoElement.style.opacity = '1';
-      });
-      this.webcam.on('webcamerror', (event: any) => {
-        console.warn('[LocationScene] カメラの初期化に失敗しました', event);
-        if (this.videoElement) this.videoElement.style.opacity = '0';
-      });
-    }
+    void this.startCamera(options);
 
-    this.locationBased = new LocAR.LocationBased(this.scene, this.camera, {
+    this.locationBased = new LocAR(this.scene, this.camera, {
       gpsMinDistance: this.gpsMinDistance,
       gpsMinAccuracy: this.gpsMinAccuracy,
     });
-    this.startGeolocationWatch();
+    this.locationBased.setProjection(siteProjection(options.site.latitude, options.site.longitude));
+    this.startGeolocationWatch(options.onGpsDenied);
 
-    this.deviceControls = new LocAR.DeviceOrientationControls(this.camera, {
+    this.deviceControls = new DeviceOrientationControls(this.camera, {
       enablePermissionDialog: false,
     });
     this.deviceControls.init();
     this.deviceControls.connect();
+    // Keep the last relative reading from before the user confirms the silhouette.
+    this.relativeControls.connect();
 
-    this.setupOrientationWatchdog();
     this.setupTouchControls();
 
     window.addEventListener('resize', this.handleResize);
@@ -167,23 +165,18 @@ export class LocationScene {
   // --- Orientation watchdog ---
 
   private setupOrientationWatchdog(): void {
-    const handler = () => {
-      if (this.orientationEventReceived) return;
-      this.orientationEventReceived = true;
+    const handler = (event: DeviceOrientationEvent) => {
+      if (![event.alpha, event.beta, event.gamma].every(Number.isFinite)) return;
+      this.sensorListeners.abort();
+      if (this.watchdogTimer) clearTimeout(this.watchdogTimer);
       this.setOrientationStatus('sensor');
-      window.removeEventListener('deviceorientation', handler);
-      window.removeEventListener('deviceorientationabsolute', handler);
     };
-
-    window.addEventListener('deviceorientation', handler);
-    window.addEventListener('deviceorientationabsolute', handler);
-
+    const options = { signal: this.sensorListeners.signal };
+    window.addEventListener('deviceorientation', handler, options);
+    window.addEventListener('deviceorientationabsolute', handler as EventListener, options);
     this.watchdogTimer = setTimeout(() => {
-      if (!this.orientationEventReceived) {
-        this.setOrientationStatus('touch');
-      }
-      window.removeEventListener('deviceorientation', handler);
-      window.removeEventListener('deviceorientationabsolute', handler);
+      this.sensorListeners.abort();
+      this.setOrientationStatus('touch');
     }, ORIENTATION_WATCHDOG_MS);
   }
 
@@ -195,19 +188,9 @@ export class LocationScene {
     }
   }
 
-  restartOrientationDetection(): void {
-    this.orientationEventReceived = false;
-    this._orientationStatus = 'pending';
-    if (this.watchdogTimer) {
-      clearTimeout(this.watchdogTimer);
-      this.watchdogTimer = null;
-    }
-    this.setupOrientationWatchdog();
-  }
-
   // --- GPS filtering ---
 
-  private startGeolocationWatch(): void {
+  private startGeolocationWatch(onDenied?: () => void): void {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       console.warn('[LocationScene] Geolocation API が利用できません');
       return;
@@ -215,7 +198,10 @@ export class LocationScene {
     try {
       this.geolocationWatchId = navigator.geolocation.watchPosition(
         (position) => this.handleGpsPosition(position),
-        (error) => console.warn('[LocationScene] GPS 取得中にエラーが発生しました', error),
+        (error) => {
+          if (error.code === error.PERMISSION_DENIED) onDenied?.();
+          console.warn('[LocationScene] GPS 取得中にエラーが発生しました', error);
+        },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
     } catch (error) {
@@ -223,7 +209,7 @@ export class LocationScene {
     }
   }
 
-  private handleGpsPosition(position: GeolocationPosition): void {
+  handleGpsPosition(position: GeolocationPosition): void {
     try {
       const coords = position.coords;
       const raw: GpsSample = {
@@ -232,11 +218,15 @@ export class LocationScene {
         accuracy: typeof coords.accuracy === 'number' && Number.isFinite(coords.accuracy) ? coords.accuracy : 0,
         altitude: typeof coords.altitude === 'number' && Number.isFinite(coords.altitude) ? coords.altitude : null,
       };
-      // 生サンプルは注入停止中も通知し続ける(確定後のGPSドリフト計測に使う)
+      // 確定後のGPSドリフト計測には平滑化前のサンプルを使う
       for (const cb of this.gpsSampleCallbacks) {
         try { cb(raw); } catch (e) { console.warn('[LocationScene] gps sample callback error', e); }
       }
-      if (this.gpsInjectionPaused) return;
+      if (!Number.isFinite(coords.accuracy) || coords.accuracy > this.gpsMinAccuracy) return;
+      const previous = this.lastInjectedGps;
+      if (previous && calcDistanceMeters(previous.latitude, previous.longitude, raw.latitude, raw.longitude) > previous.accuracy + raw.accuracy) {
+        this.gpsSamples = [];
+      }
       const data = this.smoothGps(raw);
       if (!this.shouldInjectGps(raw, data)) return;
       this.injectGps(data);
@@ -246,9 +236,7 @@ export class LocationScene {
   }
 
   private shouldInjectGps(raw: GpsSample, smoothed: GpsSample): boolean {
-    const allowedAccuracy = this.lastInjectedGps ? this.gpsMinAccuracy : this.gpsMinAccuracy * GPS_ACCEPT_ACCURACY_MULTIPLIER;
-    if (raw.accuracy > allowedAccuracy) return false;
-    if (!this.lastInjectedGps) return this.gpsSamples.length >= GPS_INITIAL_SAMPLE_COUNT;
+    if (!this.lastInjectedGps) return true;
 
     const moved = calcDistanceMeters(
       this.lastInjectedGps.latitude,
@@ -265,7 +253,7 @@ export class LocationScene {
     this.lastInjectedGps = data;
     if (!this.originReady) this.originReady = true;
     this.flushPendingAdds();
-    this.updateCameraElevation(data.altitude);
+    if (!this.localHeight) this.updateCameraElevation(data.altitude);
     for (const cb of this.gpsCallbacks) cb(data);
   }
 
@@ -333,6 +321,37 @@ export class LocationScene {
 
   // --- Video element setup ---
 
+  private async startCamera(options: LocationSceneOptions): Promise<void> {
+    const video = this.videoElement;
+    if (!video) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: options.facingMode ?? 'environment' } });
+      if (this.isDisposed) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      this.stream = stream;
+      const play = () => {
+        if (this.isDisposed) return;
+        void video.play().then(() => {
+          if (this.isDisposed) return;
+          video.style.opacity = '1';
+          options.onCameraReady?.();
+        }).catch(error => {
+          if (this.isDisposed) return;
+          if (error.name === 'NotAllowedError') options.onPlaybackBlocked?.(play);
+          else options.onCameraError?.();
+        });
+      };
+      video.addEventListener('loadedmetadata', play, { once: true });
+      video.srcObject = stream;
+    } catch (error) {
+      if (this.isDisposed) return;
+      console.warn('[LocationScene] カメラの初期化に失敗しました', error);
+      options.onCameraError?.();
+    }
+  }
+
   private setupVideoElement(preferredId?: string): HTMLVideoElement | null {
     if (typeof document === 'undefined') return null;
     const targetId = preferredId || DEFAULT_VIDEO_ELEMENT_ID;
@@ -377,7 +396,7 @@ export class LocationScene {
 
   private animate = () => {
     this.animationFrameId = window.requestAnimationFrame(this.animate);
-    if (this.relativeControls) {
+    if (this.useRelativeHeading) {
       // ステージ3: コンパス非依存追従(オフセットは alignTo で引き継ぎ済み)
       if (this.relativeControls.update(this.camera.quaternion)) {
         this.lastRawQuaternion.copy(this.camera.quaternion);
@@ -399,7 +418,7 @@ export class LocationScene {
     for (const cb of this.beforeRenderCallbacks) {
       try { cb(delta); } catch (e) { console.warn('[LocationScene] before-render callback error', e); }
     }
-    this.renderer.render(this.scene, this.camera);
+    if (!this.previewCovered) this.renderer.render(this.scene, this.camera);
   };
 
   // --- Object placement ---
@@ -478,38 +497,36 @@ export class LocationScene {
 
   // --- Public API ---
 
+  get verticalFov(): number { return this.camera.fov; }
+
+  setVerticalFov(degrees: number): void {
+    this.camera.fov = degrees;
+    this.camera.updateProjectionMatrix();
+  }
+
+  setPreviewCovered(covered: boolean): void { this.previewCovered = covered; }
+
+  get cameraFeed(): HTMLVideoElement | null { return this.videoElement; }
+
+  // Copy immediately after render; WebGL's default drawing buffer is cleared after presentation.
+  renderSnapshot(): HTMLCanvasElement {
+    this.renderer.render(this.scene, this.camera);
+    return this.renderer.domElement;
+  }
+
   onGpsUpdate(callback: (pos: GpsSample) => void): void {
     this.gpsCallbacks.push(callback);
   }
 
-  /** 平滑化前の全GPSサンプルを通知する(注入停止中も発火。計測用)。 */
+  /** 平滑化前の全GPSサンプルを計測用に通知する。 */
   onGpsSample(callback: (pos: GpsSample) => void): void {
     this.gpsSampleCallbacks.push(callback);
-  }
-
-  /**
-   * GPS のカメラ反映を停止する(watch は維持し onGpsSample は発火し続ける)。
-   * シルエット合わせ確定後、GPS再注入でアンカーが動かないようにするために使う。
-   */
-  pauseGpsInjection(): void {
-    this.gpsInjectionPaused = true;
-  }
-
-  /** GPS反映を再開する。停止中の古い平滑化バッファは捨てて取り直す。 */
-  resumeGpsInjection(): void {
-    this.gpsInjectionPaused = false;
-    this.gpsSamples = [];
-    this.lastInjectedGps = null;
-  }
-
-  get isGpsInjectionPaused(): boolean {
-    return this.gpsInjectionPaused;
   }
 
   /** ヨー補正込みの現在カメラ姿勢(コピー)を返す。 */
   getCameraQuaternion(out: THREE.Quaternion = new THREE.Quaternion()): THREE.Quaternion {
     out.copy(this.lastRawQuaternion);
-    if (!this.relativeControls && this.yawCorrectionQuat) {
+    if (!this.useRelativeHeading && this.yawCorrectionQuat) {
       out.premultiply(this.yawCorrectionQuat);
     }
     return out;
@@ -540,21 +557,16 @@ export class LocationScene {
    * setYawCorrectionDeg() を呼んだ後に有効化すること。
    */
   useRelativeOrientation(enabled: boolean): void {
-    if (enabled) {
-      if (this.relativeControls) return;
-      const target = this.getCameraQuaternion();
-      const controls = new RelativeOrientationControls();
-      controls.connect();
-      controls.alignTo(target);
-      this.relativeControls = controls;
+    const useRelative = enabled && this.relativeControls.hasSample;
+    if (useRelative === this.useRelativeHeading) return;
+    if (useRelative) {
+      this.relativeControls.alignTo(this.getCameraQuaternion());
       this.yawCorrectionQuat = null;
-      try { this.deviceControls?.disconnect(); } catch (_e) { /* ignore */ }
+      this.deviceControls?.disconnect();
     } else {
-      if (!this.relativeControls) return;
-      this.relativeControls.disconnect();
-      this.relativeControls = null;
-      try { this.deviceControls?.connect(); } catch (_e) { /* ignore */ }
+      this.deviceControls?.connect();
     }
+    this.useRelativeHeading = useRelative;
   }
 
   /** 毎フレーム描画前に呼ばれるフックを登録する(AnimationMixer 駆動などに使う)。 */
@@ -590,7 +602,7 @@ export class LocationScene {
     if (!this.deviceControls) return;
     try { this.deviceControls.disconnect(); } catch (_e) { /* ignore */ }
     this.deviceControls.connect();
-    this.restartOrientationDetection();
+    this.setupOrientationWatchdog();
   }
 
   // --- Resize / Dispose ---
@@ -619,10 +631,7 @@ export class LocationScene {
       this.geolocationWatchId = null;
     }
 
-    try {
-      this.relativeControls?.disconnect();
-      this.relativeControls = null;
-    } catch (_error) { /* ignore */ }
+    this.relativeControls.disconnect();
 
     try {
       this.deviceControls?.disconnect();
@@ -631,11 +640,10 @@ export class LocationScene {
       console.warn('[LocationScene] DeviceOrientationControls の破棄に失敗しました', error);
     }
 
-    try {
-      this.webcam?.dispose();
-    } catch (error) {
-      console.warn('[LocationScene] Webcam の破棄に失敗しました', error);
-    }
+    this.sensorListeners.abort();
+    this.stream?.getTracks().forEach(track => track.stop());
+    if (this.videoElement) this.videoElement.srcObject = null;
+    this.stream = null;
 
     this.pendingAdds = [];
     this.gpsSamples = [];

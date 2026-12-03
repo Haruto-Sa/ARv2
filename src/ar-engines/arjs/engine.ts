@@ -6,7 +6,9 @@
 // engine.ts 相当の役割を担う。controller.ts からのみ呼ばれる。
 
 import * as THREE from 'three';
+import { siteProjection } from '../../lib/geo/geodesy';
 import { normalizeIntoOrigin } from '../../lib/model/normalizeModel';
+import { reportTargetDirection } from '../../lib/ar/indoorPlacement';
 import { withBase } from '../../lib/paths';
 import type { LocationConfig } from '../../lib/config/locationConfig';
 
@@ -48,12 +50,27 @@ export function mountScene(config: LocationConfig): void {
   scene.setAttribute('embedded', '');
 
   const camera = document.createElement('a-camera') as any;
-  camera.setAttribute('gps-new-camera', `gpsMinDistance: ${config.smoothing.ignoreSmallGpsMovementMeters}`);
+  camera.setAttribute('gps-new-camera', `initialPositionAsOrigin: true; gpsMinDistance: ${config.smoothing.ignoreSmallGpsMovementMeters}; positionMinAccuracy: ${config.smoothing.gpsMinAccuracy}`);
+  camera.addEventListener('componentinitialized', (event: CustomEvent) => {
+    if (event.detail.name === 'gps-new-camera') {
+      camera.components['gps-new-camera'].threeLoc.setProjection(siteProjection(config.latitude!, config.longitude!));
+    }
+  });
   scene.appendChild(camera);
 
   const entity = document.createElement('a-entity') as any;
   entity.setAttribute('gltf-model', `url(${withBase(config.modelPath)})`);
-  entity.setAttribute('gps-new-entity-place', `latitude: ${config.latitude}; longitude: ${config.longitude}`);
+  entity.setAttribute('visible', false);
+  // 初回の測位でカメラの原点が決まってから、同じ原点で地点を投影する。
+  camera.addEventListener('gps-camera-update-position', (event: CustomEvent) => {
+    const { latitude, longitude } = event.detail.position;
+    reportTargetDirection(config, latitude, longitude);
+  });
+  camera.addEventListener('gps-camera-update-position', () => {
+    entity.setAttribute('gps-new-entity-place', `latitude: ${config.latitude}; longitude: ${config.longitude}`);
+    entity.setAttribute('position', { x: entity.object3D.position.x, y: config.altitude, z: entity.object3D.position.z });
+    entity.setAttribute('visible', true);
+  }, { once: true });
 
   entity.addEventListener('model-loaded', (event: any) => {
     const inner: THREE.Object3D | undefined = event.detail?.model;

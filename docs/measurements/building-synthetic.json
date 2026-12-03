@@ -1,0 +1,296 @@
+[
+  {
+    "id": "390-0",
+    "site": "synthetic-390",
+    "method": "B",
+    "simulated": true,
+    "width": 390,
+    "height": 844,
+    "noisePx": 0,
+    "events": [
+      {
+        "event": "attempt",
+        "t": 0
+      },
+      {
+        "event": "validation",
+        "t": 0,
+        "errorsPx": [
+          1.0058540297691324e-8
+        ],
+        "fractionShort": 2.5791128968439293e-11
+      },
+      {
+        "event": "aligned",
+        "t": 0,
+        "rmsPx": 1.4690411427235034e-8,
+        "inliers": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    ]
+  },
+  {
+    "id": "390-0.5",
+    "site": "synthetic-390",
+    "method": "B",
+    "simulated": true,
+    "width": 390,
+    "height": 844,
+    "noisePx": 0.5,
+    "events": [
+      {
+        "event": "attempt",
+        "t": 0
+      },
+      {
+        "event": "validation",
+        "t": 0,
+        "errorsPx": [
+          0.38809694155324415
+        ],
+        "fractionShort": 0.0009951203629570363
+      },
+      {
+        "event": "aligned",
+        "t": 0,
+        "rmsPx": 0.3777610052700016,
+        "inliers": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    ]
+  },
+  {
+    "id": "390-1.5",
+    "site": "synthetic-390",
+    "method": "B",
+    "simulated": true,
+    "width": 390,
+    "height": 844,
+    "noisePx": 1.5,
+    "events": [
+      {
+        "event": "attempt",
+        "t": 0
+      },
+      {
+        "event": "validation",
+        "t": 0,
+        "errorsPx": [
+          1.159963963522302
+        ],
+        "fractionShort": 0.0029742665731341076
+      },
+      {
+        "event": "aligned",
+        "t": 0,
+        "rmsPx": 1.1333785374618555,
+        "inliers": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    ]
+  },
+  {
+    "id": "390-3",
+    "site": "synthetic-390",
+    "method": "B",
+    "simulated": true,
+    "width": 390,
+    "height": 844,
+    "noisePx": 3,
+    "events": [
+      {
+        "event": "attempt",
+        "t": 0
+      },
+      {
+        "event": "validation",
+        "t": 0,
+        "errorsPx": [
+          3.9355796547760016
+        ],
+        "fractionShort": 0.01009122988404103
+      },
+      {
+        "event": "rejected",
+        "t": 0,
+        "rmsPx": 0.973045253181152,
+        "inliers": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          7
+        ]
+      }
+    ]
+  },
+  {
+    "id": "844-0",
+    "site": "synthetic-844",
+    "method": "B",
+    "simulated": true,
+    "width": 844,
+    "height": 390,
+    "noisePx": 0,
+    "events": [
+      {
+        "event": "attempt",
+        "t": 0
+      },
+      {
+        "event": "validation",
+        "t": 0,
+        "errorsPx": [
+          2.8528411668879523e-8
+        ],
+        "fractionShort": 7.31497735099475e-11
+      },
+      {
+        "event": "aligned",
+        "t": 0,
+        "rmsPx": 2.3711935903665315e-8,
+        "inliers": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    ]
+  },
+  {
+    "id": "844-0.5",
+    "site": "synthetic-844",
+    "method": "B",
+    "simulated": true,
+    "width": 844,
+    "height": 390,
+    "noisePx": 0.5,
+    "events": [
+      {
+        "event": "attempt",
+        "t": 0
+      },
+      {
+        "event": "validation",
+        "t": 0,
+        "errorsPx": [
+          0.3873602809009775
+        ],
+        "fractionShort": 0.000993231489489686
+      },
+      {
+        "event": "aligned",
+        "t": 0,
+        "rmsPx": 0.3777767722759434,
+        "inliers": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    ]
+  },
+  {
+    "id": "844-1.5",
+    "site": "synthetic-844",
+    "method": "B",
+    "simulated": true,
+    "width": 844,
+    "height": 390,
+    "noisePx": 1.5,
+    "events": [
+      {
+        "event": "attempt",
+        "t": 0
+      },
+      {
+        "event": "validation",
+        "t": 0,
+        "errorsPx": [
+          1.153302776647666
+        ],
+        "fractionShort": 0.002957186606788887
+      },
+      {
+        "event": "aligned",
+        "t": 0,
+        "rmsPx": 1.133547963357629,
+        "inliers": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    ]
+  },
+  {
+    "id": "844-3",
+    "site": "synthetic-844",
+    "method": "B",
+    "simulated": true,
+    "width": 844,
+    "height": 390,
+    "noisePx": 3,
+    "events": [
+      {
+        "event": "attempt",
+        "t": 0
+      },
+      {
+        "event": "validation",
+        "t": 0,
+        "errorsPx": [
+          3.8925308596115595
+        ],
+        "fractionShort": 0.009980848357978358
+      },
+      {
+        "event": "aligned",
+        "t": 0,
+        "rmsPx": 0.9841086837714609,
+        "inliers": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          7
+        ]
+      }
+    ]
+  }
+]

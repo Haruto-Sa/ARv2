@@ -67,7 +67,7 @@ test.describe('landing page', () => {
     expect(await scrollLeft()).toBe(start);
   });
 
-  test('menu links to active experiences; onsite AR and 360 video remain unavailable', async ({ page }) => {
+  test('menu links to active experiences; 360 video remains unavailable', async ({ page }) => {
     await page.goto('/');
     // メニューはマーキー(横流れ)用に2セット連続で描画される。後半セットは
     // aria-hidden="true" でスクリーンリーダー・ロケータから隠された複製。
@@ -76,11 +76,9 @@ test.describe('landing page', () => {
     await expect(visibleCards.filter({ hasText: '小本川流木捕捉工シミュレーション' })).toHaveAttribute('href', '/unity/');
     await expect(visibleCards.filter({ hasText: '平面AR' })).toHaveAttribute('href', '/ar/place');
     await expect(visibleCards.filter({ hasText: '点群3D空間(Matterport)' })).toHaveAttribute('href', '/matterport/');
-    for (const title of ['現地AR', '360度動画']) {
-      const card = visibleCards.filter({ hasText: title });
-      await expect(card).toHaveClass(/soon/);
-      await expect(card).not.toHaveAttribute('href', /.+/);
-    }
+    const video = visibleCards.filter({ hasText: '360度動画' });
+    await expect(video).toHaveClass(/soon/);
+    await expect(video).not.toHaveAttribute('href', /.+/);
   });
 
   test('production build has no /lab or dev-only links on the top page', async ({ page }) => {
@@ -114,6 +112,7 @@ test.describe('landing page', () => {
 // 体験メニューの「active」なカードそれぞれについて、期待する遷移先。
 // ページ内アンカー(#start)も、ページ遷移(/ar/marker等)も両方含む。
 const MENU_CARDS: { title: string; href: string; expectedUrl: RegExp }[] = [
+  { title: '現地AR', href: '/ar/onsite/', expectedUrl: /\/ar\/onsite\/$/ },
   { title: '平面AR', href: '/ar/place', expectedUrl: /\/ar\/place$/ },
   { title: '水門3Dシミュレーション', href: '/heigawa/', expectedUrl: /\/heigawa\/$/ },
   { title: '小本川流木捕捉工シミュレーション', href: '/unity/', expectedUrl: /\/unity\/$/ },

@@ -12,7 +12,9 @@ export type Stage = 'intro' | 'gps-acquiring' | 'coarse' | 'aligning' | 'anchore
 export type ArUiState = {
   stage: Stage;
   errorMessage: string;
+  resumeVideo: (() => void) | null;
   gpsAccuracy: number | null;
+  gpsAccuracyLimit: number;
   coarseDistance: number | null;
   coarseBearing: number | null;
   startAlignDisabled: boolean;
@@ -29,7 +31,9 @@ function initialState(): ArUiState {
   return {
     stage: 'intro',
     errorMessage: '',
+    resumeVideo: null,
     gpsAccuracy: null,
+    gpsAccuracyLimit: 30,
     coarseDistance: null,
     coarseBearing: null,
     startAlignDisabled: true,

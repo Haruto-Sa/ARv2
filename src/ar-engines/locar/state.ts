@@ -18,6 +18,7 @@ export type ArUiState = {
   config: LocationConfig | null;
   issues: string[];
   configError: string | null;
+  gpsMessage: string;
   fatalError: string | null;
   started: boolean;
   stage: { camera: CameraStage; gps: GpsStage; model: ModelStage; camError: string | null };
@@ -36,6 +37,7 @@ function initialState(): ArUiState {
     config: null,
     issues: [],
     configError: null,
+    gpsMessage: '',
     fatalError: null,
     started: false,
     stage: { camera: 'pending', gps: 'waiting', model: 'loading', camError: null },
