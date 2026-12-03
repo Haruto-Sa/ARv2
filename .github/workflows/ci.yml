@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: ['main']
@@ -47,10 +48,20 @@ jobs:
           DEPLOY_TARGET: gh-pages
 
       - name: Verify deployed placement files
-        run: npm run verify-placement -- --dir dist --expect production
+        run: npm run verify-placement -- --dir dist --expect production --commit "$GITHUB_SHA"
+
+      - name: Verify complete production assets
+        run: node scripts/verify-production-assets.mjs dist
 
       - name: Assert /lab is excluded from the production build
         run: scripts/assert-no-lab.sh
+
+      # Upload the exact GitHub Pages build that passed the checks, not a later rebuild.
+      - name: Upload verified Pages artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: './dist'
 
       - name: Build (Cloudflare Pages base)
         run: npm run build
@@ -58,7 +69,10 @@ jobs:
           DEPLOY_TARGET: cloudflare
 
       - name: Verify deployed placement files
-        run: npm run verify-placement -- --dir dist --expect production
+        run: npm run verify-placement -- --dir dist --expect production --commit "$GITHUB_SHA"
+
+      - name: Verify complete production assets
+        run: node scripts/verify-production-assets.mjs dist
 
       - name: Assert /lab is excluded from the production build
         run: scripts/assert-no-lab.sh
@@ -107,3 +121,14 @@ jobs:
             test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  deploy-pages:
+    # PRs and non-main manual runs must never deploy.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [check, e2e]
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-gh-pages.yml
