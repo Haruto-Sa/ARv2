@@ -15,12 +15,14 @@ type Target = {
   scale: number;
   scaledWidth: number;
 };
+type VideoSize = { videoWidth: number; videoHeight: number };
 type Module = {
   name: string;
-  onStart?(): void;
+  onStart?(size: VideoSize): void;
+  onVideoSizeChange?(size: VideoSize): void;
   onUpdate?(e: { processCpuResult: { reality?: Reality } }): void;
   onRender?(): void;
-  onCameraStatusChange?(e: { status: string }): void;
+  onCameraStatusChange?(e: { status: string; video?: HTMLVideoElement }): void;
   onException?(e: unknown): void;
   listeners?: { event: string; process(e: { detail: Target }): void }[];
 };
@@ -117,10 +119,29 @@ export function track(
   let epoch = 0,
     valid = false,
     active = true;
+  const viewport = canvas.parentElement!;
+  // XR8.Threejs writes buffer dimensions as inline CSS pixels. Keep the visible
+  // rectangle independent and match the buffer aspect to the camera XR8 processes.
+  function fit() {
+    const scale = Math.min(viewport.clientWidth / canvas.width, viewport.clientHeight / canvas.height);
+    canvas.style.setProperty('--feed-width', canvas.width * scale + 'px');
+    canvas.style.setProperty('--feed-height', canvas.height * scale + 'px');
+  }
+  function videoSize(size?: VideoSize) {
+    if (!active || !size || !(size.videoWidth > 0 && size.videoHeight > 0)) return;
+    if (canvas.width !== size.videoWidth) canvas.width = size.videoWidth;
+    if (canvas.height !== size.videoHeight) canvas.height = size.videoHeight;
+    fit();
+  }
+  canvas.width = Math.max(1, viewport.clientWidth);
+  canvas.height = Math.max(1, viewport.clientHeight);
+  fit();
   const module: Module = {
     name: 'arv2-building',
-    onStart() {
+    onVideoSizeChange: videoSize,
+    onStart(size) {
       if (!active) return;
+      videoSize(size);
       const { scene, camera } = xr.Threejs.xrScene();
       xr.XrController.updateCameraProjectionMatrix({ origin: camera.position, facing: camera.quaternion });
       cb.start(scene);
@@ -152,7 +173,8 @@ export function track(
     onRender() {
       if (active) cb.render();
     },
-    onCameraStatusChange({ status }) {
+    onCameraStatusChange({ status, video }) {
+      if (status === 'hasVideo') videoSize(video);
       if (active && status === 'failed')
         cb.failure(
           '背面カメラを開けません。ブラウザのカメラ権限と、他のアプリが使用中かを確認してください。',
@@ -188,8 +210,11 @@ export function track(
     xr.Threejs.pipelineModule(),
     module,
   ]);
+  const observer = new ResizeObserver(fit);
+  observer.observe(viewport);
   const stop = () => {
     active = false;
+    observer.disconnect();
     try {
       xr.stop();
     } finally {

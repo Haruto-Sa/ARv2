@@ -17,6 +17,7 @@ async function mock(page: Page) {
   await page.route('**/vendor/xr/xr.js', (r) => r.fulfill({ contentType: 'text/javascript', body: fixture }));
 }
 async function points(page: Page) {
+  await expect(page.locator('#still')).toBeVisible();
   const taps = await page.evaluate(() => {
     const c = document.querySelector<HTMLCanvasElement>('#still')!,
       r = c.getBoundingClientRect();
@@ -178,9 +179,9 @@ for (const method of ['C', 'D'])
       await expect(page.locator('#message')).toContainText('読み込みました');
       await page.locator('#method').selectOption(method);
       await page.locator('#start').click();
-      await expect(page.locator('#state')).toHaveText('位置合わせ待ち');
-      if (method === 'C') await page.locator('#align').click();
+      if (method === 'C') await expect(page.locator('#state')).toHaveText('追跡中');
       else await expect(page.locator('#guide')).toContainText('参照面を検出', { timeout: 15000 });
+      await expect(page.locator('#align')).toBeHidden();
       await page.locator('#validate').click();
       const still = page.locator('#still');
       await expect(still).toBeVisible();
@@ -220,4 +221,92 @@ test('building field kit reloads a real model and the engine binaries with the n
     );
   });
   expect(assets.every(([status, length]) => status === 200 && length > 1000)).toBe(true);
+});
+
+test('full camera frame stays visible on a high-density screen, after rotation and during point selection', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 3,
+  });
+  try {
+    const page = await context.newPage();
+    const camera = fixture.replace(
+      'mod.onStart();timer=',
+      `
+      const size={videoWidth:480,videoHeight:640};
+      mod.onCameraStatusChange({status:'hasVideo',video:size});
+      // XR8.Threejs uses renderer.setSize(bufferWidth,bufferHeight), including inline CSS pixels.
+      canvas.style.width=canvas.width+'px';canvas.style.height=canvas.height+'px';
+      mod.onStart(size);
+      window.rotateFeed=()=>{size.videoWidth=640;size.videoHeight=480;mod.onVideoSizeChange(size);camera.aspect=canvas.width/canvas.height;camera.updateProjectionMatrix()};
+      camera.aspect=canvas.width/canvas.height;camera.updateProjectionMatrix();timer=`,
+    );
+    await page.route('**/vendor/xr/xr.js', (r) =>
+      r.fulfill({ contentType: 'text/javascript', body: camera }),
+    );
+    await page.goto(base);
+    await page.locator('#method').selectOption('B');
+    await page.locator('#prepare').click();
+    await expect(page.locator('#config')).toHaveAttribute('open', '');
+    await page.locator('#measured').check();
+    await page.locator('#start').click();
+    await expect(page.locator('#state')).toHaveText('位置合わせ待ち');
+    async function fit(ratio: number) {
+      const box = await page.locator('#feed').boundingBox(),
+        view = await page.locator('#camera-window').boundingBox();
+      expect(box).not.toBeNull();
+      expect(view).not.toBeNull();
+      expect(box!.width / box!.height).toBeCloseTo(ratio, 2);
+      expect(box!.x).toBeGreaterThanOrEqual(view!.x - 1);
+      expect(box!.y).toBeGreaterThanOrEqual(view!.y - 1);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(view!.x + view!.width + 1);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(view!.y + view!.height + 1);
+    }
+    await fit(480 / 640);
+    await page.getByRole('button', { name: '角を写して撮影' }).click();
+    await expect(page.locator('#prompt')).toContainText('正面・左下');
+    await expect(page.locator('#point-map')).toBeVisible();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.evaluate(() => (window as unknown as { rotateFeed(): void }).rotateFeed());
+    await expect(page.locator('#freeze')).not.toBeVisible();
+    await fit(640 / 480);
+    await page.getByRole('button', { name: '角を写して撮影' }).click();
+    await points(page);
+    await expect(page.locator('#state')).toHaveText('追跡中');
+  } finally {
+    await context.close();
+  }
+});
+
+test('each method explains the next action and the target preset uses measured box dimensions @touch', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto(base);
+  const guide = page.locator('#steps');
+  for (const [method, wording] of [
+    ['A', 'ここに置く'],
+    ['B', '順にタップ'],
+    ['C', '読み取りは自動'],
+    ['D', '自動検出'],
+    ['E', '成功・失敗'],
+  ]) {
+    await page.locator('#method').selectOption(method);
+    await expect(guide).toContainText(wording);
+    await expect(guide.locator('li')).toHaveCount(3);
+  }
+  await page.locator('#prepare').click();
+  await expect(page.locator('#model')).toBeFocused();
+  await page.locator('#method').selectOption('D');
+  await page.locator('#prepare').click();
+  await expect(page.locator('#use-print')).toBeFocused();
+  await page.locator('#front-target').click();
+  await expect(page.locator('#target-y')).toHaveValue('1');
+  await expect(page.locator('#target-z')).toHaveValue('0.5');
+  await expect(page.locator('#points')).toHaveValue(/右側面・上辺中央/);
+  await expect(page.locator('#measured')).not.toBeChecked();
 });

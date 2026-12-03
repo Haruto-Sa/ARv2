@@ -40,7 +40,7 @@ export function adjustment(prefix: string): Adjust {
 export function fillAdjust(prefix: string, a: Adjust) {
   for (const [k, v] of Object.entries(a)) if (el(prefix + k)) input(prefix + k).value = String(v);
 }
-export function editor() {
+export function editor(onModelLoaded: () => void) {
   let profile = initial('campus'),
     targetImage: string | undefined,
     reference: string | undefined;
@@ -51,10 +51,13 @@ export function editor() {
     profile = p;
     input('name').value = p.name;
     sel('model').value = p.model;
+    onModelLoaded();
     p.dimensions.forEach((n, i) => (input('dim' + i).value = String(n)));
     input('measured').checked = p.measured;
     text.value = p.points.map(line).join('\n');
     targetImage = p.target?.image;
+    say('target-preset-status', '');
+    el('front-target').hidden = p.model !== 'box';
     say('target-status', targetImage ? 'ターゲット登録済み' : '画像未登録');
     input('target-width').value = String(p.target?.width ?? '');
     fillAdjust('target-', p.target?.modelFromTarget ?? identityAdjust());
@@ -110,6 +113,9 @@ export function editor() {
     input('measured').checked = false;
     profile.adjust = identityAdjust();
     targetImage = undefined;
+    say('target-status', '画像未登録');
+    say('target-preset-status', '');
+    el('front-target').hidden = sel('model').value !== 'box';
   };
   for (let i = 0; i < 3; i++)
     input('dim' + i).onchange = () => {
@@ -154,6 +160,19 @@ export function editor() {
     if (seq !== sequence) return;
     targetImage = print.toDataURL('image/png');
     say('target-status', '印刷図を登録しました。外枠の実測幅を入力してください。');
+  });
+  act('front-target', () => {
+    const [w, h, d] = dims();
+    if (sel('model').value !== 'box' || ![w, h, d].every((n) => Number.isFinite(n) && n > 0))
+      throw Error('先に直方体の実測寸法を入力してください。');
+    fillAdjust('target-', { ...identityAdjust(), y: h / 2, z: d / 2 });
+    const check = line({ name: '右側面・上辺中央', xyz: [w / 2, h, 0], check: true });
+    if (!text.value.split('\n').includes(check)) text.value += (text.value ? '\n' : '') + check;
+    input('measured').checked = false;
+    say(
+      'target-preset-status',
+      '画像は正面中央にまっすぐ貼ります。右側面の上辺中央を確認用の目印に追加しました。',
+    );
   });
   act('store-profile', async () => {
     await save(get());

@@ -22,7 +22,7 @@ const axes = [
   <body
     ><main id="setup">
       <a href={withBase('/lab/')}>← 検証メニュー</a><h1>建造物AR位置合わせ実験</h1>
-      <p id="caps" role="status">端末の対応状況を確認中…</p>
+
       <label
         >対象地点<select id="site"
           ><option value="campus">地域連携棟（12月4日）</option><option value="miyako"
@@ -32,11 +32,11 @@ const axes = [
       >
       <label
         >方式<select id="method"
-          ><option value="A">A　手動配置 ＋ World Tracking</option><option value="B"
-            >B　対応点PnP ＋ World Tracking</option
-          ><option value="C">C　画像ターゲット ＋ World Tracking</option><option value="D"
-            >D　自然特徴点ORB ＋ World Tracking</option
-          ><option value="E">E　従来方式の比較</option></select
+          ><option value="A">A　建物に手で重ねる（初めての方）</option><option value="B"
+            >B　写真の角を順番にタップ</option
+          ><option value="C">C　貼った目印をカメラで読む</option><option value="D"
+            >D　登録した壁や看板を探す</option
+          ><option value="E">E　GPSなどの従来方式を試す</option></select
         ></label
       >
       <label
@@ -46,8 +46,11 @@ const axes = [
           ><option value="campus">第二地域連携棟（既存モデル）</option></select
         ></label
       >
+      <ol id="steps" aria-label="選んだ方式の手順"></ol>
+      <button id="prepare" hidden></button>
       <details id="config">
         <summary>建造物・対応点を登録</summary>
+        <p id="prep-error" role="status"></p>
         <label>建造物名<input id="name" maxlength="100" /></label>
         <div class="row">
           {
@@ -65,13 +68,14 @@ const axes = [
         </p>
         <button id="corners">直方体の角を対応点に設定</button>
         <button id="pick">3Dモデル上で点を登録</button>
+        <details><summary>登録した点の一覧・座標を編集</summary>
         <label
           >対応点（1行に 名称, X, Y, Z, 用途。用途は fit または check）<textarea
             id="points"
             rows="7"
             spellcheck="false"></textarea></label
         >
-        <label><input type="checkbox" id="measured" /> 寸法と対応点を実物または図面で照合した</label>
+        </details>
         <label
           >参照写真（任意・この端末のみ）<input
             id="photo"
@@ -79,7 +83,7 @@ const axes = [
             accept="image/png,image/jpeg,image/webp"
           /></label
         ><img id="reference" alt="登録した参照写真" hidden />
-        <details>
+        <details id="target-config">
           <summary>画像ターゲット（方式C・D）</summary>
           <p>
             実物と同じ範囲に正面から切り出した平面画像を選びます。中央が原点、右が +X、上が +Y、手前が +Z
@@ -95,7 +99,9 @@ const axes = [
             /></label
           >
           <label>画像全体の実測幅 (m)<input id="target-width" type="number" step="any" min="0.001" /></label>
-          <p>モデル座標から見たターゲット中心・向き</p><div class="row">
+          <button id="front-target">直方体の正面中央に貼った位置を使う</button>
+          <p id="target-preset-status" role="status"></p>
+          <details><summary>目印の取付位置・角度を入力</summary><div class="row">
             {
               axes.slice(0, 6).map(([k, v]) => (
                 <label>
@@ -105,7 +111,9 @@ const axes = [
               ))
             }
           </div>
+          </details>
         </details>
+        <label><input type="checkbox" id="measured" /> 寸法と目印の位置を実物または図面で確認した</label>
         <button id="store-profile">この端末に設定を保存</button>
         <button id="export-profile">設定JSONを書き出す</button>
         <label>設定JSONを読み込む<input id="import-profile" type="file" accept=".json" /></label>
@@ -119,11 +127,12 @@ const axes = [
             >WebXR 平面配置（水門のみ）</option
           ></select
         >
+        <p id="baseline-help"></p>
         <button id="open-baseline">比較試行を開始</button>
         <a href={withBase('/ar/place/')}>Quick Lookでモデルを見る</a>
       </section>
       <label id="distance-label"
-        >手動配置の初期距離 (m)<input id="distance" type="number" step="any" min="0.1" value="3" /></label
+        >立ち位置から建物の正面まで (m・初期値は目安)<input id="distance" type="number" step="any" min="0.1" value="3" /></label
       >
       <p>
         ARを開始すると、端末内に姿勢・位置合わせ・動作時間を記録します。写真は撮影ボタンを押したときだけ保存します。
@@ -139,6 +148,7 @@ const axes = [
         <summary>実験結果・書き出し</summary><p id="saved"></p><button id="json">結果JSON</button>
         <button id="csv">結果CSV</button>
       </details>
+      <details><summary>端末の対応状況</summary><p id="caps" role="status">確認中…</p></details>
       <footer>
         XR Engine © 2026 Niantic Spatial, Inc. <a href={withBase('/lab/building/vendor/xr/LICENSE')}
           >利用条件・保証の免責</a
@@ -146,12 +156,19 @@ const axes = [
       </footer>
     </main>
     <section id="stage" hidden aria-label="AR実験">
-      <canvas id="feed"></canvas><div class="top">
+      <div class="top">
         <span id="state" role="status"></span><button id="end">終了</button>
+      </div>
+      <div id="camera-window"><canvas id="feed"></canvas>
+        <div id="baseline-outcome" hidden>
+          <p>別画面でモデルを配置できましたか？</p>
+          <button id="baseline-success">配置できた</button>
+          <button id="baseline-failed">配置できなかった</button>
+        </div>
       </div>
       <div class="bottom">
         <p id="guide" role="status"></p><div class="actions">
-          <button id="align" class="primary">位置合わせ</button><button id="validate">独立点を測る</button
+          <button id="align" class="primary">位置合わせ</button><button id="fine" hidden>位置を微調整</button><button id="validate">別の目印でずれを測る</button
           ><button id="tools">操作・記録</button>
         </div>
         <div id="drawer" hidden>
@@ -163,7 +180,7 @@ const axes = [
           <label><input id="wire" type="checkbox" /> ワイヤーフレーム</label><button id="animate"
             >アニメーション再生・停止</button
           >
-          <details>
+          <details id="adjustments">
             <summary>位置・角度・スケールの微調整</summary><div class="row">
               {
                 axes.map(([k, v]) => (
@@ -199,8 +216,7 @@ const axes = [
           <label>基準長 (m)<input id="length-known" type="number" step="any" min="0" /></label><label
             >観測長 (m)<input id="length-observed" type="number" step="any" min="0" /></label
           >
-          <button id="baseline-success" hidden>比較方式の配置に成功</button>
-          <button id="baseline-failed" hidden>比較方式の配置に失敗</button><button id="observe"
+          <button id="observe"
             >この条件の観測を記録</button
           ><button id="screen">画面写真を端末へ保存</button>
           <label>実験メモ<input id="note" maxlength="2000" /></label><button id="record"
@@ -211,7 +227,7 @@ const axes = [
       </div>
     </section>
     <dialog id="freeze">
-      <div class="dialog-head"><strong id="prompt"></strong><button id="cancel">取消</button></div><canvas
+      <div class="dialog-head"><canvas id="point-map" width="144" height="86" aria-label="タップする目印の位置"></canvas><strong id="prompt"></strong><button id="cancel">取消</button></div><canvas
         id="still"></canvas><button id="undo">1点戻る</button>
     </dialog>
     <dialog id="picker">
@@ -324,32 +340,34 @@ const axes = [
         margin-top: 30px;
         font-size: 12px;
       }
+      #prep-error:empty, #target-preset-status:empty { display: none; }
+      #steps { padding-left: 1.6em; }
+      #steps li { margin-block: 0.35em; }
       #stage {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
         position: fixed;
         inset: 0;
         background: #12201c;
         color: white;
       }
+      #camera-window {
+        min-height: 0;
+        min-width: 0;
+        overflow: hidden;
+        display: grid;
+        place-items: center;
+      }
       #feed {
-        width: 100%;
-        height: 100%;
+        width: var(--feed-width, 100%) !important;
+        height: var(--feed-height, 100%) !important;
         display: block;
       }
-      .top,
-      .bottom {
-        position: absolute;
-        left: max(8px, env(safe-area-inset-left));
-        right: max(8px, env(safe-area-inset-right));
-        pointer-events: none;
-      }
-      .top > *,
-      .bottom > * {
-        pointer-events: auto;
-      }
-      .top {
-        justify-content: space-between;
-        top: max(5px, env(safe-area-inset-top));
-      }
+      .top, .bottom { padding: 3px 8px; }
+      .top { justify-content: space-between; }
+      #point-map { width: 100px; height: auto; }
+      #prompt { flex: 1; }
       #state,
       #guide,
       #drawer {
@@ -362,11 +380,14 @@ const axes = [
         font-size: 14px;
       }
       .bottom {
-        bottom: max(6px, env(safe-area-inset-bottom));
-        max-width: 650px;
+        position: relative;
       }
       #drawer {
-        max-height: 48dvh;
+        position: absolute;
+        bottom: 100%;
+        left: 8px;
+        right: 8px;
+        max-height: 52dvh;
         overflow: auto;
       }
       #drawer input {
