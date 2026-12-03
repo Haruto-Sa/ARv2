@@ -155,19 +155,23 @@ async function loadTarget(): Promise<void> {
 // --- LocationScene 起動とGPSハンドリング ---
 
 function startLocationScene(config: LocationConfig, initialFix?: GeolocationPosition): void {
-  const gpsMinAccuracy = indoor ? config.smoothing.gpsMinAccuracy : Math.min(config.smoothing.gpsMinAccuracy, GPS_READY_ACCURACY_METERS);
+  const fieldTrial = !onsite && new URLSearchParams(location.search).has('trial');
+  const gpsMinAccuracy = indoor || fieldTrial ? config.smoothing.gpsMinAccuracy
+    : Math.min(config.smoothing.gpsMinAccuracy, GPS_READY_ACCURACY_METERS);
   arState.update(st => ({ ...st, gpsAccuracyLimit: gpsMinAccuracy }));
   const s = new LocationScene({
     site: { latitude: config.latitude!, longitude: config.longitude! },
     gpsMinDistance: config.smoothing.ignoreSmallGpsMovementMeters,
     gpsMinAccuracy,
+    onPlaybackBlocked: resumeVideo => arState.update(st => ({ ...st, resumeVideo })),
     onCameraReady: () => {
+      arState.update(st => ({ ...st, resumeVideo: null }));
       cameraReady = true;
       if (onsite) s.reconnectOrientation();
       maybeEnterCoarse();
     },
-    onCameraError: onsite ? () => showError('カメラを起動できません。カメラの許可を確認してください。') : undefined,
-    onGpsDenied: onsite ? () => showError('位置情報の利用が許可されていません。') : undefined,
+    onCameraError: () => showError('カメラを起動できません。カメラの許可を確認してください。'),
+    onGpsDenied: () => showError('位置情報の利用が許可されていません。'),
     localHeight: config.altitudeReference === 'local-ground',
   });
   scene = s;
@@ -217,7 +221,7 @@ function startLocationScene(config: LocationConfig, initialFix?: GeolocationPosi
 
   gpsTimeoutTimer = setTimeout(() => {
     if (get(arState).stage === 'gps-acquiring') {
-      if (onsite && lastGps && !cameraReady) showError('カメラの映像が届いていません。利用許可を確認して再度お試しください。');
+      if (lastGps && !cameraReady && !get(arState).resumeVideo) showError('カメラの映像が届いていません。利用許可を確認して再度お試しください。');
       else if (!lastGps) showError('十分な精度の位置情報を取得できませんでした。屋外の見通しの良い場所で再度お試しください。');
     }
   }, GPS_TIMEOUT_MS);
@@ -225,8 +229,8 @@ function startLocationScene(config: LocationConfig, initialFix?: GeolocationPosi
 
 function maybeEnterCoarse(): void {
   if (get(arState).stage !== 'gps-acquiring') return;
-  if (!configLoaded || !scene?.isOriginReady || !lastGps) return;
-  if (onsite && (!cameraReady || scene.orientationStatus !== 'sensor')) return;
+  if (!configLoaded || !cameraReady || !scene?.isOriginReady || !lastGps) return;
+  if (onsite && scene.orientationStatus !== 'sensor') return;
   if (indoor) {
     startSensorTracking(null);
     return;

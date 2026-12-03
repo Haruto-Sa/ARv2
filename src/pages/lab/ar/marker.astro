@@ -1,4 +1,5 @@
 ---
+import BuildingTrialReturn from '../../../layouts/BuildingTrialReturn.astro';
 import ArPageLayout from '../../../layouts/ArPageLayout.astro';
 import IntroPanel from '../../../ar-engines/markerar/components/IntroPanel.svelte';
 import MarkerPanel from '../../../ar-engines/markerar/components/MarkerPanel.svelte';
@@ -7,4 +8,5 @@ import MarkerPanel from '../../../ar-engines/markerar/components/MarkerPanel.sve
 <ArPageLayout title="水門 AR(手のひらAR: マーカー)">
   <IntroPanel client:only="svelte" />
   <MarkerPanel client:only="svelte" />
+  <BuildingTrialReturn />
 </ArPageLayout>

@@ -1,0 +1,63 @@
+---
+// 画像サムネイルを持たない体験用の、色分けされたアイコンチップ。
+// 絵文字ではなく、サイト独自の配色・線幅に合わせた自作SVGを使う。
+import type { ExperienceIcon } from '../lib/content/experiences';
+
+interface Props {
+  kind: ExperienceIcon;
+}
+const { kind } = Astro.props;
+
+const CHIPS: Record<ExperienceIcon, { bg: string; fg: string; label: string }> = {
+  'onsite-ar': { bg: 'var(--water-soft)', fg: 'var(--water)', label: '現地AR' },
+  video360: { bg: 'color-mix(in srgb, var(--accent2) 22%, var(--surface))', fg: 'var(--accent2)', label: '360度動画' },
+};
+const chip = CHIPS[kind];
+---
+
+<span class="icon-chip" style={`background: ${chip.bg}; color: ${chip.fg};`} aria-hidden="true">
+  {
+    kind === 'onsite-ar' ? (
+      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path
+          d="M12 2.5C8 2.5 5 5.6 5 9.3 5 14 12 21 12 21s7-7 7-11.7C19 5.6 16 2.5 12 2.5z"
+          fill="currentColor"
+        />
+        <circle cx="12" cy="9.3" r="2.6" fill="var(--bg)" />
+        <path d="M2.5 6V3.5H5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" />
+        <path d="M21.5 6V3.5H19" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" />
+        <path d="M2.5 15V17.5H5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" />
+        <path d="M21.5 15V17.5H19" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" />
+      </svg>
+    ) : (
+      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="7" fill="currentColor" />
+        <path d="M10.3 9.3L14.7 12L10.3 14.7V9.3Z" fill="var(--bg)" />
+        <path
+          d="M19.5 8.5C20.4 9.9 21 11.2 21 12.3C21 14.9 17.6 17 13 17.5"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          fill="none"
+        />
+        <path d="M17.2 6.2L19.8 8.3L17.6 10.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+      </svg>
+    )
+  }
+</span>
+
+<style>
+  .icon-chip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    flex: none;
+  }
+  .icon-chip svg {
+    width: 24px;
+    height: 24px;
+  }
+</style>
