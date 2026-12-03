@@ -1,0 +1,150 @@
+---
+import { withBase } from '../lib/paths';
+
+interface NavLink {
+  href: string;
+  label: string;
+}
+
+interface Props {
+  // true: 同じページ内の#アンカー(トップページ)。スクロールに応じて現在地をハイライトする。
+  // false: 別ページへの通常リンク(一覧ページなど)。
+  anchors?: boolean;
+  navLinks: NavLink[];
+}
+const { anchors = false, navLinks } = Astro.props;
+---
+
+<header class="site-header">
+  <a class="site-brand" href={withBase('/')}>
+    <svg class="site-mark" viewBox="0 0 24 24" aria-hidden="true">
+      <clipPath id="site-mark-clip">
+        <circle cx="12" cy="12" r="12" />
+      </clipPath>
+      <g clip-path="url(#site-mark-clip)">
+        <rect width="24" height="24" fill="var(--water-soft)" />
+        <path d="M-2 15 L6 6 L11 12 L15 5 L26 15 L26 26 L-2 26 Z" fill="var(--accent2)" />
+        <path d="M-2 20 C5 15 9 23 15 18 C19 15 21 20 26 17 L26 26 L-2 26 Z" fill="var(--water)" />
+      </g>
+    </svg>
+    <span class="site-title">閉伊川水門プロジェクト</span>
+  </a>
+  <nav class="site-nav" data-anchors={anchors ? 'true' : 'false'}>
+    {navLinks.map((link) => <a href={link.href}>{link.label}</a>)}
+    {anchors && <span class="nav-indicator" aria-hidden="true"></span>}
+  </nav>
+</header>
+
+<script>
+  const header = document.querySelector('.site-header');
+  window.addEventListener(
+    'scroll',
+    () => {
+      header?.classList.toggle('scrolled', window.scrollY > 8);
+    },
+    { passive: true }
+  );
+
+  const nav = document.querySelector<HTMLElement>('.site-nav[data-anchors="true"]');
+  if (nav) {
+    const navLinks = new Map<string, HTMLAnchorElement>();
+    nav.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach((a) => {
+      navLinks.set(a.getAttribute('href')!.slice(1), a);
+    });
+    const navIndicator = nav.querySelector<HTMLElement>('.nav-indicator');
+    function moveNavIndicator(link: HTMLAnchorElement): void {
+      if (!navIndicator) return;
+      navIndicator.style.width = `${link.offsetWidth}px`;
+      navIndicator.style.transform = `translateX(${link.offsetLeft}px)`;
+      navIndicator.classList.add('visible');
+    }
+    const sectionObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const link = navLinks.get(entry.target.id);
+          if (!link) continue;
+          link.classList.toggle('active', entry.isIntersecting);
+          if (entry.isIntersecting) moveNavIndicator(link);
+        }
+      },
+      { rootMargin: '-30% 0px -60% 0px' }
+    );
+    navLinks.forEach((_, id) => {
+      const el = document.getElementById(id);
+      if (el) sectionObserver.observe(el);
+    });
+  }
+</script>
+
+<style>
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 16px;
+    background: transparent;
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.3s var(--ease-soft), background-color 0.3s var(--ease-soft);
+  }
+  .site-header.scrolled {
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(6px);
+    border-bottom-color: var(--border-soft);
+  }
+  .site-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+  }
+  .site-mark {
+    width: 22px;
+    height: 22px;
+    flex: none;
+  }
+  .site-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+  .site-nav {
+    position: relative;
+    display: flex;
+    gap: 18px;
+  }
+  .site-nav a {
+    color: var(--text-soft);
+    text-decoration: none;
+    font-size: 13px;
+    transition: color 0.25s var(--ease-soft);
+  }
+  .site-nav a:hover {
+    color: var(--accent);
+  }
+  .site-nav a.active {
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .nav-indicator {
+    position: absolute;
+    left: 0;
+    bottom: -6px;
+    width: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    opacity: 0;
+    transition: transform 0.35s var(--ease-soft), width 0.35s var(--ease-soft), opacity 0.25s var(--ease-soft);
+  }
+  .nav-indicator.visible {
+    opacity: 1;
+  }
+</style>
