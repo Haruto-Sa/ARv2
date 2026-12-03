@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const root = path.resolve(process.argv[2] ?? 'dist');
 const expectedHtml = [
-  ['index.html', '<h1>'],
+  ['index.html', '<h1'],
   ['ar/place/index.html', 'id="placement"'],
   ['viewer/index.html', 'id="placement"'],
   ['heigawa/index.html', 'id="unity-canvas"'],
