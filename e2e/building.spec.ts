@@ -366,15 +366,14 @@ for (const method of ['C', 'D'])
       await page.locator('#feed').click({ position: { x: 110, y: 165 } });
       expect((await anchor()).x).not.toBeCloseTo(x);
       await page.locator('#capture-ref').click();
-      if (method === 'D') await page.getByRole('button', { name: '候補を見て固定' }).click();
+      await page.getByRole('button', { name: '候補を見て固定' }).click();
       await expect(page.locator('#state')).toHaveText('追跡中');
       const fixed = (await anchor()).x;
       await page.evaluate(() => Object.assign(window, { testPoseX: 1 }));
       await expect.poll(async () => (await anchor()).x).toBe(fixed);
       await page.locator('#end').click();
       await page.locator('#start').click();
-      if (method === 'C') await expect(page.locator('#state')).toHaveText('追跡中');
-      else await expect(page.getByRole('button', { name: '候補を見て固定' })).toBeVisible();
+      await expect(page.getByRole('button', { name: '候補を見て固定' })).toBeVisible();
       await page.locator('#end').click();
       await page.locator('#results summary').click();
       await expect(page.locator('#saved')).toContainText('2 件');
@@ -525,4 +524,171 @@ test('B displays the selected model while OpenCV is still loading', async ({ pag
     release();
   }
   await page.locator('#end').click();
+});
+
+test('field vertical edge holds in the world and a wrong independent point releases the alignment', async ({
+  page,
+}) => {
+  await mock(page);
+  await page.setViewportSize({ width: 393, height: 745 });
+  await page.goto(base);
+  await page.locator('#method').selectOption('F');
+  await page.locator('#start').click();
+  await page.locator('#align').click();
+  const still = page.locator('#still');
+  await expect(still).toBeVisible();
+  const b = (await still.boundingBox())!;
+  await page.mouse.click(b.x + 0.3 * b.width, b.y + 0.7 * b.height);
+  await page.mouse.click(b.x + 0.3 * b.width, b.y + 0.29 * b.height);
+  await page.locator('#edge-right').click();
+  await page.getByRole('button', { name: '縦の角で固定' }).click();
+  await expect(page.locator('#state')).toHaveText('追跡中');
+  await page.evaluate(() => Object.assign(window, { testPoseX: 1 }));
+  await page.locator('#validate').click();
+  await expect(still).toBeVisible();
+  await still.click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('#state')).toHaveText('位置合わせ待ち');
+  await expect(page.locator('#align')).toBeVisible();
+  await page.locator('#end').click();
+});
+
+for (const method of ['locar', 'deviceorientation'])
+  test('field GPS camera round trip in one tab ' + method + ' @touch', async ({ page, context }) => {
+    await page.setViewportSize({ width: 393, height: 745 });
+    await page.addInitScript(() => {
+      window.open = () => {
+        throw Error('Popup blocked');
+      };
+      // Supply synthetic GPS, compass and camera input to the deployed controllers.
+      Object.defineProperty(navigator, 'geolocation', {
+        value: {
+          watchPosition: (ok: PositionCallback) => {
+            const emit = () =>
+              ok({
+                coords: { latitude: 39.8022, longitude: 141.13551, accuracy: 28, altitude: null },
+                timestamp: Date.now(),
+              } as GeolocationPosition);
+            setTimeout(emit, 100);
+            return setInterval(emit, 200);
+          },
+          clearWatch: (id: number) => window.clearInterval(id),
+        },
+      });
+      setInterval(() => {
+        const e = new Event('deviceorientation');
+        Object.assign(e, { alpha: 0, beta: 85, gamma: 0, absolute: true, webkitCompassHeading: 0 });
+        window.dispatchEvent(e);
+      }, 75);
+      Object.defineProperty(MediaDevices.prototype, 'getUserMedia', {
+        configurable: true,
+        value: async () => {
+          const c = document.createElement('canvas');
+          c.width = 320;
+          c.height = 240;
+          const ctx = c.getContext('2d')!;
+          setInterval(() => {
+            ctx.fillStyle = '#52745a';
+            ctx.fillRect(0, 0, 320, 240);
+          }, 80);
+          return c.captureStream(10);
+        },
+      });
+      const sensor = window.DeviceOrientationEvent;
+      if (
+        sensor &&
+        typeof (sensor as typeof sensor & { requestPermission?: unknown }).requestPermission === 'function'
+      )
+        Object.defineProperty(window, 'DeviceOrientationEvent', {
+          configurable: true,
+          value: class extends sensor {
+            static requestPermission() {
+              return Promise.resolve('granted');
+            }
+          },
+        });
+    });
+    await page.goto(base);
+    await page.locator('#method').selectOption('E-' + method);
+    await page.locator('#start').click();
+    await expect(page).toHaveURL(new RegExp('/lab/ar/' + method + '/.+loc=lab-chiiki2'));
+    expect(context.pages()).toHaveLength(1);
+    await page
+      .getByRole('button', { name: method === 'locar' ? 'ARを開始' : '開始する', exact: true })
+      .click();
+    await expect(page.locator('#target-direction')).toContainText('モデルまで');
+    if (method === 'deviceorientation') {
+      const resume = page.getByRole('button', { name: 'カメラ映像を表示' });
+      await expect(resume.or(page.getByRole('button', { name: '位置合わせを開始' }))).toBeVisible();
+      if (await resume.isVisible()) await resume.click();
+    }
+    await expect
+      .poll(() => page.evaluate(() => [...document.querySelectorAll('video')].some((v) => v.readyState >= 2)))
+      .toBe(true);
+    if (method === 'deviceorientation') {
+      await expect(page.getByText('GPS推定精度 約28 m', { exact: false })).toBeVisible();
+      await page.getByRole('button', { name: '位置合わせを開始' }).click();
+      await page.locator('#align-touch-layer').click({ position: { x: 105, y: 225 } });
+      await expect(page.getByRole('button', { name: '合わせ直す' })).toBeVisible();
+    }
+    await page.getByRole('link', { name: '実験に戻る' }).click();
+    await expect(page.locator('#baseline-outcome')).toBeVisible();
+    await page.locator('#baseline-success').click();
+    await page.locator('#end').click();
+    await page.locator('#results summary').click();
+    await expect(page.locator('#saved')).toContainText('1 件');
+  });
+
+test('photo contour opens without a GPS or SLAM request and records a two-tap fit', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'geolocation', {
+      value: {
+        watchPosition: () => {
+          throw Error('Unexpected GPS request');
+        },
+      },
+    });
+    Object.defineProperty(MediaDevices.prototype, 'getUserMedia', {
+      configurable: true,
+      value: async () => {
+        const c = document.createElement('canvas');
+        c.width = 480;
+        c.height = 640;
+        const q = c.getContext('2d')!;
+        setInterval(() => {
+          q.fillStyle = '#141b19';
+          q.fillRect(0, 0, 480, 640);
+        }, 50);
+        return c.captureStream(15);
+      },
+    });
+  });
+  let sdkRequests = 0;
+  await page.route('**/vendor/xr/xr.js', async (r) => {
+    sdkRequests++;
+    await r.abort();
+  });
+  await page.goto(base + '?method=P&site=campus');
+  await page.locator('#start').click();
+  await page.locator('#photo-align').click();
+  await page.locator('#photo-edge').click();
+  const out = page.locator('#photo-result'),
+    b = (await out.boundingBox())!;
+  await out.click({ position: { x: b.width * 0.27, y: b.height * 0.76 } });
+  await out.click({ position: { x: b.width * 0.31, y: b.height * 0.23 } });
+  const bright = await out.evaluate((c) => {
+    const img = c as HTMLCanvasElement;
+    const a = img.getContext('2d')!.getImageData(0, 0, img.width, img.height).data;
+    let n = 0;
+    for (let i = 0; i < a.length; i += 4) if (a[i] < 160 && a[i + 1] > 170 && a[i + 2] > 170) n++;
+    return n;
+  });
+  expect(bright).toBeGreaterThan(30);
+  const save = page.locator('#photo-save');
+  await expect(save).toBeInViewport({ ratio: 0.98 });
+  await save.click();
+  await page.locator('#end').click();
+  await page.locator('#results summary').click();
+  await expect(page.locator('#saved')).toContainText('1 件');
+  expect(sdkRequests).toBe(0);
 });

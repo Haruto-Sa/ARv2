@@ -85,11 +85,11 @@
   <section class="fullscreen-panel" class:onsite>
     <div class="inner">
       <div class="big-icon">🌊</div>
-      <h2>{onsite ? '宮古市・閉伊川水門の現地AR' : indoor ? '屋内の固定地点に水門を表示します' : '実物の水門にARを重ねます'}</h2>
+      <h2>{onsite ? '宮古市・閉伊川水門の現地AR' : indoor ? '屋内の固定地点に水門を表示します' : '建物にモデルの輪郭を重ねます'}</h2>
       <p>{onsite ? '水門から300 m以内の見通しのよい場所で、画面の輪郭を実物に合わせます。' : '体験には以下の許可が必要です。次の画面で許可してください。'}</p>
       <div class="permission-list">
         📷 <b>カメラ</b> — 現実の風景にモデルを重ねるため<br />
-        📍 <b>位置情報</b> — あなたと水門の位置関係を計算するため<br />
+        📍 <b>位置情報</b> — あなたと建物の位置関係を計算するため<br />
         📱 <b>モーションセンサー</b> — 端末の向きを検出するため
       </div>
       <button type="button" class="primary-button" onclick={onStartClick} disabled={starting}>開始する</button>
@@ -100,7 +100,7 @@
 
 {#if $arState.stage === 'gps-acquiring'}
   <section class="bottom-panel">
-    <div class="hint"><span class="spinner"></span>現在地を取得しています…</div>
+    {#if $arState.resumeVideo}<button class="primary-button" onclick={$arState.resumeVideo}>カメラ映像を表示</button>{:else}<div class="hint"><span class="spinner"></span>カメラと現在地を取得しています…</div>{/if}
     <div class="sub">
       GPS精度: {$arState.gpsAccuracy != null ? `${$arState.gpsAccuracy.toFixed(1)} m` : '--'}{indoor ? '（屋内検証）' : `（${$arState.gpsAccuracyLimit} m 以下で開始）`}
     </div>
@@ -111,6 +111,9 @@
   <section class="bottom-panel">
     <div class="hint">対象の方向にカメラを向けてください</div>
     <div class="coarse-info">{coarseInfoText}</div>
+    {#if !onsite && $arState.gpsAccuracy != null}
+      <div class="hint small">GPS推定精度 約{Math.round($arState.gpsAccuracy)} m。輪郭を実物に合わせてください。</div>
+    {/if}
     <div class="button-row">
       <button type="button" class="primary-button" onclick={handleStartAlign} disabled={$arState.startAlignDisabled}>
         {startAlignLabel}

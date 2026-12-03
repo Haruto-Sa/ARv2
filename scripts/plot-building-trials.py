@@ -53,7 +53,8 @@ def plot(trials, output):
             success.bar(
                 i,
                 sum(
-                    any(e["event"] == "aligned" for e in t["events"]) for t in attempted
+                    next((e["event"] == "aligned" for e in reversed(t["events"])
+                          if e["event"] in ("aligned", "alignment-invalid")), False) for t in attempted
                 )
                 / len(attempted),
             )

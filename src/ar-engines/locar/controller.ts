@@ -117,6 +117,7 @@ function buildAR(config: LocationConfig): void {
     site: { latitude: config.latitude!, longitude: config.longitude! },
     gpsMinDistance: config.smoothing.ignoreSmallGpsMovementMeters,
     gpsMinAccuracy: config.smoothing.gpsMinAccuracy,
+    onGpsWait: (gpsMessage)=>arState.update(st=>({...st,gpsMessage})),
     localHeight: config.altitudeReference === 'local-ground',
   });
 

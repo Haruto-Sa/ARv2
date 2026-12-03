@@ -86,7 +86,7 @@ export function captureTarget(
   const center = pointAtDepth(frame, [0.5, 0.5], 1),
     camera = new T.Vector3().setFromMatrixPosition(frame.cameraWorld);
   const ray = new T.Raycaster(camera, center.clone().sub(camera).normalize());
-  const hit = ray.intersectObject(root, true)[0];
+  const hit = ray.intersectObject(root, true).find((hit) => hit.object instanceof T.Mesh);
   const inverseCamera = frame.cameraWorld.clone().invert();
   const depth = -(hit?.point.clone() ?? bounds.getCenter(new T.Vector3()).applyMatrix4(world)).applyMatrix4(
     inverseCamera,

@@ -32,11 +32,11 @@ const axes = [
       >
       <label
         >方式<select id="method"
-          ><option value="A">A　建物に手で重ねる（初めての方）</option><option value="B"
+          ><option value="A">A　建物に手で重ねる（手動配置）</option><option value="F">縦の角の下端・上端で合わせる</option><option value="E-locar">GPSで建物を表示</option><option value="E-deviceorientation">GPS ＋ 手動輪郭合わせ</option><option value="P">写真上で手動輪郭合わせ（GPS不要）</option><option value="B"
             >B　写真の角を順番にタップ</option
           ><option value="C">C　目印を撮って読み取る</option><option value="D"
             >D　撮影した壁や看板を探す</option
-          ><option value="E">E　GPSなどの従来方式を試す</option></select
+          ><option value="E">E　従来方式の一覧</option></select
         ></label
       >
       <label
@@ -120,7 +120,7 @@ const axes = [
         <label>設定JSONを読み込む<input id="import-profile" type="file" accept=".json" /></label>
       </details>
       <section id="baseline" hidden>
-        <h2>従来方式</h2><p>同じ地点・モデル・目印で試し、戻って評価値を記録してください。</p>
+        <h2>従来方式</h2><p>選択した地点で試し、「実験に戻る」で結果を記録します。</p>
         <select id="baseline-method"
           ><option value="locar">LocAR / GPS</option><option value="deviceorientation"
             >GPS ＋ 手動輪郭合わせ</option
@@ -142,7 +142,7 @@ const axes = [
       <details>
         <summary>現地用に端末へ保存</summary><p>
           事前に約50
-          MBを取得すると、この端末で方式A〜Dを通信なしで再開できます。設定・結果は同じブラウザとURLで開いてください。
+          MBを取得すると、この端末で手動・角・写真・画像認識の各方式を通信なしで再開できます。設定・結果は同じブラウザとURLで開いてください。
         </p><button id="offline">実験一式を保存</button><p id="offline-status" role="status"></p>
       </details>
       <details id="results">
@@ -170,13 +170,15 @@ const axes = [
       </div>
       <div class="bottom">
         <img id="pending-image" alt="仮撮影した目印。同じ面を枠に合わせます" hidden />
+        <div id="edge-tools" hidden><label id="edge-pick">見本の角 <select id="edge-side"><option value="0">左の縦辺</option><option value="1">右の縦辺</option></select></label>
+          <span id="edge-turn" hidden><button id="edge-left">左に回す</button> <button id="edge-right">右に回す</button></span></div>
         <div id="touch-fit" hidden>
-          <button id="smaller">小さく</button> <button id="larger">大きく</button> <button id="turn">向きを変える</button>
+          <button id="smaller">小さく</button> <button id="larger">大きく</button> <button id="turn-left">左に回す</button> <button id="turn">右に回す</button>
         </div>
         <p id="guide" role="status"></p><div class="actions">
           <button id="align" class="primary">位置合わせ</button><button id="fine" hidden>位置を微調整</button><button id="validate">別の目印でずれを測る</button
           ><button id="photo-retry" hidden>背面カメラで撮影</button><button id="photo-align" hidden>写真で位置合わせ</button><button id="capture-ref" class="primary" hidden>枠内の写真を登録</button>
-          <button id="visual-confirm" hidden>見た目で固定</button>
+          <button id="retry-candidate" hidden>合わせ直す</button><button id="visual-confirm" hidden>見た目で固定</button>
           <button id="tools">操作・記録</button>
         </div>
         <div id="drawer" hidden>
@@ -237,8 +239,8 @@ const axes = [
     <dialog id="photo-placement" aria-labelledby="photo-title">
       <div class="dialog-head"><strong id="photo-title">写真の上で位置合わせ</strong><button id="photo-close">カメラに戻る</button></div>
       <p id="photo-hint" role="status"></p><canvas id="photo-result" aria-label="モデルを置く位置をタップ"></canvas>
-      <button id="photo-smaller">小さく</button> <button id="photo-larger">大きく</button> <button id="photo-turn">向きを変える</button>
-      <button id="photo-save" class="primary" disabled>写真上の位置を記録</button>
+      <div class="actions"><button id="photo-edge">縦の角の2点で合わせる</button><button id="photo-smaller">小さく</button> <button id="photo-larger">大きく</button> <button id="photo-turn">向きを変える</button>
+      <button id="photo-save" class="primary" disabled>写真上の位置を記録</button></div>
     </dialog>
     <dialog id="freeze">
       <div class="dialog-head"><span id="model-guide" hidden><img id="guide-image" alt="モデル上の目印の見本" /><i id="guide-dot"></i></span><canvas id="point-map" width="144" height="86" aria-label="タップする目印の位置"></canvas><strong id="prompt"></strong><button id="cancel">取消</button></div><canvas
@@ -430,6 +432,10 @@ const axes = [
       .dialog-head {
         justify-content: space-between;
       }
+      #photo-placement[open] { box-sizing:border-box; display:flex; flex-direction:column; align-items:center; gap:4px; max-height:calc(100dvh - 12px); }
+      #photo-placement .dialog-head { width:100%; }
+      #photo-placement #photo-result { min-height:0; max-height:calc(100dvh - 210px); max-width:100%; object-fit:contain; }
+      #photo-placement p { margin:2px 0; }
       #photo-result, #still {
         display: block;
         touch-action: none;

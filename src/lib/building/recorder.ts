@@ -74,13 +74,22 @@ export class Recorder {
       method,
       device: navigator.userAgent,
       build,
-      engine: method.startsWith('E-') ? method : '8thwall/engine-binary@1.0.0',
+      engine:
+        method === 'P'
+          ? 'rear-camera-photo'
+          : method.startsWith('E-')
+            ? method
+            : '8thwall/engine-binary@1.0.0',
       cv: ['B', 'D'].includes(method) ? 'OpenCV 4.12.0' : 'unused',
       profile: { ...profile, targetWidth: target?.width, modelFromTarget: target?.modelFromTarget },
       started: new Date(Date.now() - (performance.now() - origin)).toISOString(),
       events: [],
       note: '',
     };
+  }
+  resume(trial: Trial) {
+    this.trial = trial;
+    this.zero = performance.now() - (Date.now() - Date.parse(trial.started));
   }
   mark(event: string, data: Record<string, unknown> = {}) {
     this.trial?.events.push({ t: Math.round(performance.now() - this.zero), event, ...data });

@@ -39,11 +39,27 @@ export async function modelFor(p: Profile) {
     if (o instanceof T.Mesh)
       for (const m of ([] as T.Material[]).concat(o.material)) materials.add(m as T.MeshStandardMaterial);
   });
+  // The campus GLB is a low, dark massing model. Keep its real edges legible against night footage.
+  const outlines: T.LineSegments[] = [];
+  if (p.model !== 'gate') {
+    const meshes: T.Mesh[] = [];
+    root.traverse((o) => {
+      if (o instanceof T.Mesh) meshes.push(o);
+    });
+    const line = new T.LineBasicMaterial({ color: 0x6efaff, depthTest: false, transparent: true });
+    for (const mesh of meshes) {
+      const outline = new T.LineSegments(new T.EdgesGeometry(mesh.geometry), line);
+      outline.renderOrder = 4;
+      mesh.add(outline);
+      outlines.push(outline);
+    }
+  }
   return {
     root,
     mixer,
     clips,
     appearance(alpha: number, wire: boolean) {
+      for (const line of outlines) line.visible = alpha > 0;
       for (const m of materials) {
         m.transparent = alpha < 1;
         m.opacity = alpha;

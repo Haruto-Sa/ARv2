@@ -42,6 +42,7 @@ export type LocationSceneOptions = {
   gpsMinAccuracy?: number;
   localHeight?: boolean;
   onCameraReady?: () => void;
+  onPlaybackBlocked?: (resume: () => void) => void;
   onCameraError?: () => void;
   onGpsDenied?: () => void;
   videoElementId?: string;
@@ -326,11 +327,20 @@ export class LocationScene {
         return;
       }
       this.stream = stream;
+      const play = () => {
+        if (this.isDisposed) return;
+        void video.play().then(() => {
+          if (this.isDisposed) return;
+          video.style.opacity = '1';
+          options.onCameraReady?.();
+        }).catch(error => {
+          if (this.isDisposed) return;
+          if (error.name === 'NotAllowedError') options.onPlaybackBlocked?.(play);
+          else options.onCameraError?.();
+        });
+      };
+      video.addEventListener('loadedmetadata', play, { once: true });
       video.srcObject = stream;
-      await video.play();
-      if (this.isDisposed) return;
-      video.style.opacity = '1';
-      options.onCameraReady?.();
     } catch (error) {
       if (this.isDisposed) return;
       console.warn('[LocationScene] カメラの初期化に失敗しました', error);
