@@ -31,3 +31,17 @@ body:
       description: どうなったらこのIssueが完了したとみなすか。
     validations:
       required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 関連仕様・判断・根拠
+      description: docs/ar-spec.mdの要件・節、ADR、変更記録、実測結果などへのリンク。新規なら「未作成」と記入。
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: 検証計画・未決事項
+      description: 完了条件をどう確認するか。自動テストと実機確認を分け、前提や判断待ちの事項を書く。
+    validations:
+      required: true
