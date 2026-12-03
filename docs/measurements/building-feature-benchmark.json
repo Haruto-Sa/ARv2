@@ -1,0 +1,74 @@
+[
+  {
+    "method": "ORB",
+    "synthetic": true,
+    "matches": 362,
+    "inliers": 344,
+    "setupSeconds": 0.0,
+    "processingSeconds": 0.103,
+    "checkErrorPx": [
+      0.04399999976158142,
+      0.08699999749660492,
+      0.21699999272823334,
+      0.16699999570846558
+    ],
+    "host": "Darwin arm64",
+    "opencv": "4.12.0",
+    "processPeakMiB": 75.3,
+    "device": "cpu"
+  },
+  {
+    "method": "AKAZE",
+    "synthetic": true,
+    "matches": 918,
+    "inliers": 904,
+    "setupSeconds": 0.0,
+    "processingSeconds": 0.103,
+    "checkErrorPx": [
+      0.2290000021457672,
+      0.08100000023841858,
+      0.020999999716877937,
+      0.04600000008940697
+    ],
+    "host": "Darwin arm64",
+    "opencv": "4.12.0",
+    "processPeakMiB": 113.6,
+    "device": "cpu"
+  },
+  {
+    "method": "ALIKED-LightGlue",
+    "synthetic": true,
+    "matches": 701,
+    "inliers": 701,
+    "setupSeconds": 2.7,
+    "processingSeconds": 3.738,
+    "checkErrorPx": [
+      0.20900000631809235,
+      0.04399999976158142,
+      0.05999999865889549,
+      0.16300000250339508
+    ],
+    "host": "Darwin arm64",
+    "opencv": "4.12.0",
+    "processPeakMiB": 2345.6,
+    "device": "cpu"
+  },
+  {
+    "method": "LoMa",
+    "synthetic": true,
+    "matches": 1860,
+    "inliers": 1856,
+    "setupSeconds": 16.434,
+    "processingSeconds": 6.325,
+    "checkErrorPx": [
+      0.17299999296665192,
+      0.10300000011920929,
+      0.02199999988079071,
+      0.14300000667572021
+    ],
+    "host": "Darwin arm64",
+    "opencv": "4.12.0",
+    "processPeakMiB": 3175.1,
+    "device": "mps"
+  }
+]

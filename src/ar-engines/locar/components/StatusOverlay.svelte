@@ -16,7 +16,7 @@
     const parts: string[] = [];
     if (st.camera !== 'ok') parts.push('カメラ起動中…');
     if (st.model !== 'loaded') parts.push('モデル読み込み中…');
-    if (st.gps !== 'ready') parts.push('GPS取得中…(屋外で空が見える場所が有利)');
+    if (st.gps !== 'ready') parts.push($arState.gpsMessage || 'GPS取得中…');
     return parts.length ? parts.join('\n') : null;
   });
 

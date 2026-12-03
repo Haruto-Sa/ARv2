@@ -63,6 +63,14 @@ jobs:
       - name: Assert /lab is excluded from the production build
         run: scripts/assert-no-lab.sh
 
+      - name: Verify the opt-in building experiment under the GitHub Pages base
+        run: |
+          npm run build
+          node scripts/verify-building.mjs dist
+        env:
+          DEPLOY_TARGET: gh-pages
+          INCLUDE_LAB: '1'
+
   e2e:
     runs-on: ubuntu-latest
     # Allow for OS/browser downloads before Playwright starts its own 10-minute timer.

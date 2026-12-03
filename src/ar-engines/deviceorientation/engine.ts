@@ -42,6 +42,7 @@ export type LocationSceneOptions = {
   gpsMinAccuracy?: number;
   localHeight?: boolean;
   onCameraReady?: () => void;
+  onPlaybackBlocked?: (resume: () => void) => void;
   onCameraError?: () => void;
   onGpsDenied?: () => void;
   videoElementId?: string;
@@ -81,7 +82,8 @@ export class LocationScene {
   private yawCorrectionQuat: THREE.Quaternion | null = null;
   // 補正適用前のセンサ生姿勢(getCameraQuaternion が補正込みの値を合成するために保持)
   private readonly lastRawQuaternion = new THREE.Quaternion();
-  private relativeControls: RelativeOrientationControls | null = null;
+  private readonly relativeControls = new RelativeOrientationControls();
+  private useRelativeHeading = false;
   private beforeRenderCallbacks: Array<(deltaSeconds: number) => void> = [];
   private readonly renderClock = new THREE.Clock();
 
@@ -148,6 +150,8 @@ export class LocationScene {
     });
     this.deviceControls.init();
     this.deviceControls.connect();
+    // Keep the last relative reading from before the user confirms the silhouette.
+    this.relativeControls.connect();
 
     this.setupTouchControls();
 
@@ -326,11 +330,20 @@ export class LocationScene {
         return;
       }
       this.stream = stream;
+      const play = () => {
+        if (this.isDisposed) return;
+        void video.play().then(() => {
+          if (this.isDisposed) return;
+          video.style.opacity = '1';
+          options.onCameraReady?.();
+        }).catch(error => {
+          if (this.isDisposed) return;
+          if (error.name === 'NotAllowedError') options.onPlaybackBlocked?.(play);
+          else options.onCameraError?.();
+        });
+      };
+      video.addEventListener('loadedmetadata', play, { once: true });
       video.srcObject = stream;
-      await video.play();
-      if (this.isDisposed) return;
-      video.style.opacity = '1';
-      options.onCameraReady?.();
     } catch (error) {
       if (this.isDisposed) return;
       console.warn('[LocationScene] カメラの初期化に失敗しました', error);
@@ -382,7 +395,7 @@ export class LocationScene {
 
   private animate = () => {
     this.animationFrameId = window.requestAnimationFrame(this.animate);
-    if (this.relativeControls) {
+    if (this.useRelativeHeading) {
       // ステージ3: コンパス非依存追従(オフセットは alignTo で引き継ぎ済み)
       if (this.relativeControls.update(this.camera.quaternion)) {
         this.lastRawQuaternion.copy(this.camera.quaternion);
@@ -495,7 +508,7 @@ export class LocationScene {
   /** ヨー補正込みの現在カメラ姿勢(コピー)を返す。 */
   getCameraQuaternion(out: THREE.Quaternion = new THREE.Quaternion()): THREE.Quaternion {
     out.copy(this.lastRawQuaternion);
-    if (!this.relativeControls && this.yawCorrectionQuat) {
+    if (!this.useRelativeHeading && this.yawCorrectionQuat) {
       out.premultiply(this.yawCorrectionQuat);
     }
     return out;
@@ -526,21 +539,16 @@ export class LocationScene {
    * setYawCorrectionDeg() を呼んだ後に有効化すること。
    */
   useRelativeOrientation(enabled: boolean): void {
-    if (enabled) {
-      if (this.relativeControls) return;
-      const target = this.getCameraQuaternion();
-      const controls = new RelativeOrientationControls();
-      controls.connect();
-      controls.alignTo(target);
-      this.relativeControls = controls;
+    const useRelative = enabled && this.relativeControls.hasSample;
+    if (useRelative === this.useRelativeHeading) return;
+    if (useRelative) {
+      this.relativeControls.alignTo(this.getCameraQuaternion());
       this.yawCorrectionQuat = null;
-      try { this.deviceControls?.disconnect(); } catch (_e) { /* ignore */ }
+      this.deviceControls?.disconnect();
     } else {
-      if (!this.relativeControls) return;
-      this.relativeControls.disconnect();
-      this.relativeControls = null;
-      try { this.deviceControls?.connect(); } catch (_e) { /* ignore */ }
+      this.deviceControls?.connect();
     }
+    this.useRelativeHeading = useRelative;
   }
 
   /** 毎フレーム描画前に呼ばれるフックを登録する(AnimationMixer 駆動などに使う)。 */
@@ -605,10 +613,7 @@ export class LocationScene {
       this.geolocationWatchId = null;
     }
 
-    try {
-      this.relativeControls?.disconnect();
-      this.relativeControls = null;
-    } catch (_error) { /* ignore */ }
+    this.relativeControls.disconnect();
 
     try {
       this.deviceControls?.disconnect();
