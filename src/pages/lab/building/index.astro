@@ -34,8 +34,8 @@ const axes = [
         >方式<select id="method"
           ><option value="A">A　建物に手で重ねる（初めての方）</option><option value="B"
             >B　写真の角を順番にタップ</option
-          ><option value="C">C　貼った目印をカメラで読む</option><option value="D"
-            >D　登録した壁や看板を探す</option
+          ><option value="C">C　目印を撮って読み取る</option><option value="D"
+            >D　撮影した壁や看板を探す</option
           ><option value="E">E　GPSなどの従来方式を試す</option></select
         ></label
       >
@@ -46,6 +46,7 @@ const axes = [
           ><option value="campus">第二地域連携棟（既存モデル）</option></select
         ></label
       >
+      <button id="start" class="primary" disabled>カメラを開く</button><p id="message" role="status"></p>
       <ol id="steps" aria-label="選んだ方式の手順"></ol>
       <button id="prepare" hidden></button>
       <details id="config">
@@ -135,9 +136,9 @@ const axes = [
         >立ち位置から建物の正面まで (m・初期値は目安)<input id="distance" type="number" step="any" min="0.1" value="3" /></label
       >
       <p>
-        ARを開始すると、端末内に姿勢・位置合わせ・動作時間を記録します。写真は撮影ボタンを押したときだけ保存します。
+        ARを開始すると、端末内に姿勢・位置合わせ・動作時間を記録します。目印の写真は登録ボタンを押したときだけ、この端末に保存します。
       </p>
-      <button id="start" class="primary" disabled>ARを開始</button><p id="message" role="status"></p>
+
       <details>
         <summary>現地用に端末へ保存</summary><p>
           事前に約50
@@ -159,7 +160,8 @@ const axes = [
       <div class="top">
         <span id="state" role="status"></span><button id="end">終了</button>
       </div>
-      <div id="camera-window"><canvas id="feed"></canvas>
+      <div id="camera-window"><canvas id="feed" aria-label="タップした場所に仮のモデルを合わせる"></canvas>
+        <video id="photo-feed" hidden autoplay muted playsinline></video><div id="aim" aria-hidden="true" hidden></div>
         <div id="baseline-outcome" hidden>
           <p>別画面でモデルを配置できましたか？</p>
           <button id="baseline-success">配置できた</button>
@@ -167,12 +169,18 @@ const axes = [
         </div>
       </div>
       <div class="bottom">
+        <img id="pending-image" alt="仮撮影した目印。同じ面を枠に合わせます" hidden />
+        <div id="touch-fit" hidden>
+          <button id="smaller">小さく</button> <button id="larger">大きく</button> <button id="turn">向きを変える</button>
+        </div>
         <p id="guide" role="status"></p><div class="actions">
           <button id="align" class="primary">位置合わせ</button><button id="fine" hidden>位置を微調整</button><button id="validate">別の目印でずれを測る</button
-          ><button id="tools">操作・記録</button>
+          ><button id="photo-retry" hidden>背面カメラで撮影</button><button id="photo-align" hidden>写真で位置合わせ</button><button id="capture-ref" class="primary" hidden>枠内の写真を登録</button>
+          <button id="visual-confirm" hidden>見た目で固定</button>
+          <button id="tools">操作・記録</button>
         </div>
         <div id="drawer" hidden>
-          <button id="reset">位置合わせ解除</button>
+          <button id="retake-ref" hidden>目印を撮り直す</button><button id="reset">位置合わせ解除</button>
           <button id="restart">追跡を再初期化</button>
           <label><input id="visible" type="checkbox" checked /> モデル表示</label><label
             >透過率<input id="alpha" type="range" min="0" max="100" value="35" /></label
@@ -226,8 +234,14 @@ const axes = [
         </div>
       </div>
     </section>
+    <dialog id="photo-placement" aria-labelledby="photo-title">
+      <div class="dialog-head"><strong id="photo-title">写真の上で位置合わせ</strong><button id="photo-close">カメラに戻る</button></div>
+      <p id="photo-hint" role="status"></p><canvas id="photo-result" aria-label="モデルを置く位置をタップ"></canvas>
+      <button id="photo-smaller">小さく</button> <button id="photo-larger">大きく</button> <button id="photo-turn">向きを変える</button>
+      <button id="photo-save" class="primary" disabled>写真上の位置を記録</button>
+    </dialog>
     <dialog id="freeze">
-      <div class="dialog-head"><canvas id="point-map" width="144" height="86" aria-label="タップする目印の位置"></canvas><strong id="prompt"></strong><button id="cancel">取消</button></div><canvas
+      <div class="dialog-head"><span id="model-guide" hidden><img id="guide-image" alt="モデル上の目印の見本" /><i id="guide-dot"></i></span><canvas id="point-map" width="144" height="86" aria-label="タップする目印の位置"></canvas><strong id="prompt"></strong><button id="cancel">取消</button></div><canvas
         id="still"></canvas><button id="undo">1点戻る</button>
     </dialog>
     <dialog id="picker">
@@ -366,6 +380,13 @@ const axes = [
       }
       .top, .bottom { padding: 3px 8px; }
       .top { justify-content: space-between; }
+      #camera-window { position:relative; }
+      #photo-feed { width:100%; height:100%; object-fit:contain; min-height:0; }
+      #pending-image { width:64px; height:64px; object-fit:contain; border:1px solid white; }
+      #aim { position:absolute; left:50%;top:50%;transform:translate(-50%,-50%);width:var(--aim-side);height:var(--aim-side);border:2px dashed white;box-shadow:0 0 0 1px #16332a;pointer-events:none; }
+      #model-guide { position:relative; display:inline-block; width:min(46vw,270px); line-height:0; }
+      #guide-image { width:100%; }
+      #guide-dot { position:absolute; transform:translate(-50%,-50%); width:12px;height:12px;border-radius:50%;border:2px solid #fff;background:#de4420;box-shadow:0 0 0 1px #18221e; }
       #point-map { width: 100px; height: auto; }
       #prompt { flex: 1; }
       #state,
@@ -409,7 +430,7 @@ const axes = [
       .dialog-head {
         justify-content: space-between;
       }
-      #still {
+      #photo-result, #still {
         display: block;
         touch-action: none;
         max-width: 100%;

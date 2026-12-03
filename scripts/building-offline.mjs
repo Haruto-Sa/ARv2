@@ -10,6 +10,8 @@ export function writeBuildingWorker(dir, info) {
     base,
     base + 'print/',
     base + 'target.svg',
+    base + 'campus-points.png',
+    base + 'gate-points.png',
     root + 'build-info.json',
     root + 'models/suimon-kousin.glb',
     root + 'models/lab-chiiki2.glb',

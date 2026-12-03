@@ -1,7 +1,15 @@
+import {
+  cameraCrop,
+  cameraPoints,
+  captureTarget,
+  guideVertices,
+  previewPlacement,
+} from './camera-registration';
 import * as T from 'three';
+import { fitPhoto } from './photo-placement';
 import { methods, showPoint } from './guide';
 import { enableFieldKit } from './offline';
-import { capabilities, loadCV, loadXR, track } from './tracker';
+import { capabilities, imageData, loadCV, loadXR, track } from './tracker';
 import {
   pixel,
   tapPixel,
@@ -14,8 +22,8 @@ import {
 } from './geometry';
 import { editor, el, input, sel, say, message, act, adjustment, fillAdjust } from './editor';
 import { modelFor, setMatrix, transform } from './model';
-import { identityAdjust, type Profile } from './profile';
-import { csv, download, read, Recorder, type Trial } from './recorder';
+import { initial, identityAdjust, type Profile, type Model } from './profile';
+import { csv, download, read, put, Recorder, type Trial } from './recorder';
 import { matchPlane, raster } from './natural';
 import { withBase } from '../paths';
 
@@ -67,6 +75,50 @@ export function mount() {
     task: 'fit' | 'check' = 'fit',
     stillSource: HTMLCanvasElement | null = null;
   let manualEditing = false;
+  let quick = false,
+    assetsReady = false,
+    estimated = false,
+    preview: T.Matrix4 | null = null;
+  let targetSetup: ((image: HTMLCanvasElement) => void) | undefined;
+  let extent = new T.Box3(),
+    tap: UV = [0.5, 0.5],
+    factor = 1,
+    turn = 0;
+  const imageMode = () => mode === 'C' || mode === 'D';
+  let cameraLive = false,
+    pendingPhoto: string | undefined,
+    rawStream: MediaStream | null = null;
+  const rawVideo = el<HTMLVideoElement>('photo-feed');
+  const captureKey = () => 'camera:' + sel('site').value + ':' + p.model;
+  function placePreview() {
+    if (!frame || !model || !assetsReady || mode === 'A') return;
+    preview = previewPlacement(frame, extent, p.model, tap, factor, turn);
+    setMatrix(anchor, preview);
+    setMatrix(model.root, new T.Matrix4());
+    anchor.visible = input('visible').checked;
+  }
+  function currentProfile() {
+    try {
+      return profiles.get();
+    } catch {
+      const fresh = initial(sel('site').value);
+      fresh.model = sel('model').value as Model;
+      return fresh;
+    }
+  }
+  function hasSetup(profile: Profile) {
+    if (!profile.measured) return false;
+    if (mode === 'B') {
+      const fits = profile.points.filter((l) => !l.check).length;
+      return fits >= 6 && fits <= 12 && profile.points.some((l) => l.check);
+    }
+    if (!profile.target) return false;
+    if (mode === 'C') return true;
+    const plane = transform(profile.target.modelFromTarget).invert();
+    return profile.points.some(
+      (l) => l.check && Math.abs(new T.Vector3(...l.xyz).applyMatrix4(plane).z) > 0.03,
+    );
+  }
   const initialResiduals = new Map<string, UV>();
   let capPending: Promise<unknown> | null = null;
   const active = () => !stage.hidden;
@@ -80,17 +132,57 @@ export function mount() {
     }
   };
   function actions() {
-    const waiting = state === '位置合わせ待ち';
-    el('align').hidden = !(manualEditing || (waiting && (mode === 'A' || mode === 'B')));
+    const waiting = state === '位置合わせ待ち' && assetsReady;
+    const editing = quick && waiting && !!preview && !candidate;
+    el('touch-fit').hidden = !editing;
+    const earlyPhoto = quick && imageMode() && cameraLive && !frame && !ref;
+    el('capture-ref').hidden = !((editing || earlyPhoto) && imageMode() && !ref);
+    say(
+      'capture-ref',
+      !frame
+        ? pendingPhoto
+          ? '目印を撮り直す'
+          : '枠内の写真を仮撮影'
+        : pendingPhoto
+          ? '同じ目印に合わせて登録'
+          : '枠内の写真を登録',
+    );
+    el('photo-retry').hidden = state !== 'エラー' || cameraLive;
+    el('photo-align').hidden = !cameraLive || !!frame || mode.startsWith('E-');
+
+    el('aim').hidden = el('capture-ref').hidden;
+    const previous = el<HTMLImageElement>('pending-image');
+    previous.hidden = !(pendingPhoto && !ref && imageMode() && active());
+    if (!previous.hidden && previous.getAttribute('src') !== pendingPhoto) previous.src = pendingPhoto!;
+    if (previous.hidden) previous.removeAttribute('src');
+    el('retake-ref').hidden = !(quick && imageMode() && ref);
+    el('visual-confirm').hidden = !(quick && (editing || !!candidate) && waiting);
+    say('visual-confirm', candidate ? '候補を見て固定' : '見た目で固定');
+
+    el('align').hidden = !(manualEditing || (waiting && (mode === 'A' || (mode === 'B' && !!cv))));
     say('align', manualEditing ? 'この位置で確定' : mode === 'A' ? 'ここに置く' : '角を写して撮影');
     el('fine').hidden = !manualEditing;
-    const canCheck = !!candidate || (state === '追跡中' && p.points.some((l) => l.check));
+    const canCheck = (!!candidate && !quick) || (state === '追跡中' && p.points.some((l) => l.check));
     el('validate').hidden = !canCheck;
     el('validate').classList.toggle('primary', canCheck);
   }
   function ready() {
-    guide(methods[mode].ready);
-    if (mode === 'C' || mode === 'D') {
+    if (!assetsReady) {
+      guide('カメラが開きました。モデルを読み込んでいます。');
+      return;
+    }
+    if (mode !== 'A' && !base && !preview) placePreview();
+    if (quick) {
+      guide(
+        mode === 'B'
+          ? '仮表示です。建物をタップして重ね、角を写して撮影してください。'
+          : !ref
+            ? '仮表示です。建物をタップして重ね、模様のある平らな面を正面から枠に入れて登録してください。'
+            : '登録した目印を映してください。モデルは仮表示のまま動かして調整できます。',
+      );
+    } else guide(methods[mode].ready);
+    actions();
+    if (imageMode() && ref) {
       arm(mode === 'C' ? 'image' : 'ORB');
       auto = true;
     }
@@ -98,7 +190,7 @@ export function mount() {
   function unplace() {
     manualEditing = false;
     initialResiduals.clear();
-    base = candidate = null;
+    base = candidate = preview = null;
     anchor.visible = false;
     targetSeen = false;
     alignedAt = null;
@@ -110,6 +202,8 @@ export function mount() {
     frozen = null;
     stillSource = null;
     if (dialog.open) dialog.close();
+    const photoDialog = el<HTMLDialogElement>('photo-placement');
+    if (photoDialog.open) photoDialog.close();
   }
   function reset() {
     dismiss();
@@ -125,14 +219,16 @@ export function mount() {
     anchor.visible = !!frame && input('visible').checked;
   }
   function aligned(world: T.Matrix4, kind: string, details: Record<string, unknown> = {}) {
+    preview = null;
     base = world;
     candidate = null;
     alignedAt = performance.now();
     if (kind !== 'manual') fillAdjust('adj-', identityAdjust());
     apply();
     setState('追跡中');
-    rec.mark('aligned', {
+    rec.mark(kind === 'manual-visual' || kind === 'orb-visual' ? 'visual-placement' : 'aligned', {
       kind,
+      inputBasis: quick ? 'camera-estimate' : 'configured',
       alignmentMs: Math.round(alignedAt - attemptAt),
       matrix: world.toArray(),
       ...details,
@@ -148,6 +244,7 @@ export function mount() {
     dismiss();
     unplace();
     frame = null;
+    cameraLive = false;
     setState('エラー');
     rec.mark('error', { reason });
     guide(reason + '　終了して再試行できます。');
@@ -174,6 +271,7 @@ export function mount() {
   }
   function beginRecord(origin = performance.now()) {
     rec.start(sel('site').value, mode, p, build, origin);
+    if (rec.trial && quick) rec.trial.registration = 'camera';
     rec.mark('record-start');
     say('record', '記録終了・保存');
   }
@@ -181,8 +279,14 @@ export function mount() {
     ++generation;
     dismiss();
     unplace();
+    cameraLive = false;
+    rawStream?.getTracks().forEach((t) => t.stop());
+    rawStream = null;
+    rawVideo.srcObject = null;
+    rawVideo.hidden = true;
     const stop = stopTrack;
     stopTrack = undefined;
+    targetSetup = undefined;
     stop?.();
     anchor.removeFromParent();
     model?.dispose();
@@ -220,7 +324,7 @@ export function mount() {
       input('length-observed').value =
         '';
     sel('condition').selectedIndex = 0;
-    fillAdjust('adj-', p.adjust);
+    fillAdjust('adj-', quick ? identityAdjust() : p.adjust);
     input('visible').checked = true;
     beginRecord(origin);
     rec.mark('ar-start', { permissionWaitMs: Math.round(performance.now() - origin) });
@@ -249,7 +353,7 @@ export function mount() {
         rec.mark('tracking-lost', { reason });
         guide('追跡を失いました。周囲を映し、復帰後に位置を合わせ直してください。');
       }
-      if (!readySeen && now - startedAt > 12000)
+      if (!readySeen && !pendingPhoto && now - startedAt > 12000)
         guide(
           '床と壁の境界に近づき、左右に端末を移動してください。改善しない場合は「操作・記録」から再初期化できます。',
         );
@@ -261,7 +365,7 @@ export function mount() {
       readySeen = true;
       rec.mark('ready', { initMs: Math.round(now - startedAt) });
     }
-    if (!frame) ready();
+    const first = !frame;
     if (lostAt !== null) {
       rec.mark('recovered', { ms: Math.round(now - lostAt) });
       lostAt = null;
@@ -271,6 +375,7 @@ export function mount() {
       guide('画面の向きまたは追跡状態が変わりました。撮り直してください。');
     }
     frame = f;
+    if (first) ready();
     setState(manualEditing ? '位置調整中' : base ? '追跡中' : '位置合わせ待ち');
     if (now - lastSample >= 200) {
       const ms = frames ? frameSum / frames : null,
@@ -303,7 +408,16 @@ export function mount() {
       frames = frameSum = 0;
       lastSample = now;
     }
-    if (mode === 'D' && auto && !base && !candidate && !snapshot && !dialog.open && now - lastMatch > 900) {
+    if (
+      mode === 'D' &&
+      auto &&
+      !base &&
+      !candidate &&
+      !snapshot &&
+      !dialog.open &&
+      !el<HTMLDialogElement>('photo-placement').open &&
+      now - lastMatch > 900
+    ) {
       lastMatch = now;
       snapshot = detect;
     }
@@ -324,6 +438,10 @@ export function mount() {
     try {
       const result = matchPlane(cv, ref, cameraCopy(640), p.target.width, frame);
       candidate = result.world.multiply(transform(p.target.modelFromTarget).invert());
+      if (quick) {
+        setMatrix(anchor, candidate);
+        anchor.visible = input('visible').checked;
+      }
       auto = false;
       actions();
       rec.mark('orb-candidate', {
@@ -331,106 +449,222 @@ export function mount() {
         automaticMs: Math.round(performance.now() - attemptAt),
         inliers: result.inliers,
       });
-      guide('参照面を検出しました。「別の目印でずれを測る」を押し、側面などにある目印をタップしてください。');
+      guide(
+        quick
+          ? '参照面を検出しました。輪郭を確認し「候補を見て固定」を押してください。'
+          : '参照面を検出しました。「別の目印でずれを測る」を押し、側面などにある目印をタップしてください。',
+      );
     } catch {
       guide('壁や看板を正面から、四隅まで映してください。画像を探しています。');
       rec.mark('orb-miss', { processingMs: performance.now() - t });
     }
   }
+  function canMove() {
+    return quick && !!frame && !!preview && !base && !candidate && !dialog.open;
+  }
+  feed.onclick = (event) => {
+    if (!canMove()) return;
+    const rect = feed.getBoundingClientRect();
+    tap = [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height];
+    placePreview();
+  };
+  for (const [key, multiplier] of [
+    ['larger', 0.8],
+    ['smaller', 1.25],
+  ] as const)
+    act(key, () => {
+      if (canMove()) {
+        factor = T.MathUtils.clamp(factor * multiplier, 0.3, 4);
+        placePreview();
+      }
+    });
+  act('turn', () => {
+    if (canMove()) {
+      turn += Math.PI / 12;
+      placePreview();
+    }
+  });
+  act('visual-confirm', () => {
+    if (!frame || !quick || !(candidate || preview)) return;
+    const kind = candidate ? 'orb-visual' : 'manual-visual';
+    if (!candidate) arm(kind);
+    auto = false;
+    aligned((candidate ?? preview)!, kind, { independentlyVerified: false });
+    guide('見た目で固定しました。横に動いて重なりを確認できます。');
+  });
+  act('capture-ref', async () => {
+    if (!imageMode() || !cameraLive) return;
+    if (!frame) {
+      const ticket = generation,
+        key = captureKey();
+      const take = () => {
+        const crop = cameraCrop(rawStream ? rawVideo : feed);
+        pendingPhoto = crop.toDataURL('image/jpeg', 0.92);
+        void put('profiles', 'draft:' + key, pendingPhoto).catch(() => {
+          if (ticket === generation) guide('写真はこの試行だけで使用できます。');
+        });
+        actions();
+        guide('目印を仮撮影しました。追跡開始後、同じ面を枠に合わせて登録してください。');
+      };
+      if (rawStream) take();
+      else snapshot = take;
+      return;
+    }
+    if (!canMove()) return;
+    const ticket = generation,
+      key = captureKey();
+    const original = pendingPhoto;
+    const reference = original ? await raster(original) : undefined;
+    if (ticket !== generation || !canMove()) return;
+    snapshot = () => {
+      if (!frame || !preview || !model) return;
+      const captured = captureTarget(feed, frame, preview, model.root, extent);
+      // A draft contributes appearance only. The operator confirms its framing again in a tracked view.
+      const image = reference ?? captured.crop;
+      if (mode === 'C') targetSetup?.(image);
+      if (original) captured.target.image = original;
+      pendingPhoto = undefined;
+      p.target = captured.target;
+      ref = image;
+      estimated = true;
+      if (rec.trial) {
+        rec.trial.profile.targetWidth = p.target.width;
+        rec.trial.profile.modelFromTarget = p.target.modelFromTarget;
+      }
+      rec.mark('camera-target', {
+        widthEstimateM: p.target.width,
+        modelFromTarget: p.target.modelFromTarget,
+      });
+      void put('profiles', key, p.target)
+        .then(() => put('profiles', 'draft:' + key, null))
+        .catch(() => {
+          if (ticket === generation) guide('この試行では登録できました。端末への保存に失敗しました。');
+        });
+      ready();
+      guide('目印を登録しました。同じ面をもう一度映してください。');
+    };
+  });
+  act('retake-ref', () => {
+    if (!quick || !imageMode()) return;
+    auto = false;
+    ref = undefined;
+    p.target = undefined;
+    reset();
+    drawer.hidden = true;
+  });
   function initialDistance() {
     const model = sel('model').value;
     input('distance').value = model === 'gate' ? '100' : model === 'campus' ? '60' : '3';
   }
   sel('model').addEventListener('change', initialDistance);
-  async function launch(origin = performance.now()) {
+  async function photoCamera() {
+    const retry = el<HTMLButtonElement>('photo-retry');
+    if (retry.disabled || rawStream) return;
+    retry.disabled = true;
+    const ticket = generation;
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+      if (ticket !== generation || !active()) {
+        media.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      rawStream = media;
+      rawVideo.hidden = false;
+      feed.hidden = true;
+      rawVideo.srcObject = media;
+      await rawVideo.play();
+      if (ticket !== generation) return;
+      const r = rawVideo.getBoundingClientRect(),
+        k = Math.min(r.width / rawVideo.videoWidth, r.height / rawVideo.videoHeight);
+      el('camera-window').style.setProperty(
+        '--aim-side',
+        0.6 * k * Math.min(rawVideo.videoWidth, rawVideo.videoHeight) + 'px',
+      );
+      cameraLive = true;
+      quick = imageMode();
+      setState('カメラのみ');
+      actions();
+      guide(
+        imageMode()
+          ? '目印を仮撮影できます。空間に固定するには動作と方向を許可して開き直してください。'
+          : '背面カメラが開きました。空間に固定するには動作と方向を許可して開き直してください。',
+      );
+    } catch (e) {
+      if (ticket === generation) {
+        rawStream?.getTracks().forEach((t) => t.stop());
+        rawStream = null;
+        rawVideo.srcObject = null;
+        failure(message(e));
+        actions();
+      }
+    } finally {
+      retry.disabled = false;
+    }
+  }
+  act('photo-retry', photoCamera);
+  act('photo-align', () => {
+    if (!cameraLive) return;
+    const take = () =>
+      void fitPhoto(rawStream ? rawVideo : feed, p, (values) => {
+        rec.mark('photo-placement', values);
+        guide('写真上の位置を記録しました。空間への固定は追跡開始後に行えます。');
+      }).catch((e) => guide(message(e)));
+    if (rawStream) take();
+    else snapshot = take;
+  });
+  async function launch(origin = performance.now(), photoOnly = false) {
     const n = ++generation;
     await lastSave;
     if (n !== generation) return;
     try {
       mode = sel('method').value;
-      p = profiles.get();
-      if (
-        mode === 'B' &&
-        (!p.measured ||
-          p.points.filter((l) => !l.check).length > 12 ||
-          p.points.filter((l) => !l.check).length < 6 ||
-          !p.points.some((l) => l.check))
-      )
-        throw Error('建造物設定で実測済みの対応点6〜12点と別の独立検証点を登録してください。');
-      if (['C', 'D'].includes(mode) && (!p.target || !p.measured))
-        throw Error('建造物設定でターゲットの正面画像・実測幅・位置を登録して実測確認を選んでください。');
-      if (
-        mode === 'D' &&
-        !p.points.some(
-          (l) =>
-            l.check &&
-            Math.abs(new T.Vector3(...l.xyz).applyMatrix4(transform(p.target!.modelFromTarget).invert()).z) >
-              0.03,
-        )
-      )
-        throw Error('ターゲット面から3 cm以上離れた独立検証点を登録してください。');
+      p = currentProfile();
+      quick = mode !== 'A' && !hasSetup(p);
+      if (quick) {
+        p = { ...p, measured: false, adjust: identityAdjust(), points: cameraPoints(p), target: undefined };
+      }
+      assetsReady = false;
+      estimated = false;
+      cameraLive = false;
+      pendingPhoto = undefined;
+      targetSetup = undefined;
+      ref = undefined;
+      cv = undefined;
+      tap = [0.5, 0.5];
+      factor = 1;
+      turn = 0;
       startUI(origin);
-      const xr = await loadXR();
-      if (n !== generation || !active()) return;
-      const [newModel, engine, target] = await Promise.all([
-        modelFor(p),
-        ['B', 'D'].includes(mode) ? loadCV() : undefined,
-        p.target && ['C', 'D'].includes(mode) ? raster(p.target.image) : undefined,
-      ]);
-      if (n !== generation || !active()) {
-        newModel.dispose();
+      if (photoOnly) {
+        await photoCamera();
         return;
       }
-      model = newModel;
-      cv = engine?.cv;
-      ref = target;
+      const xr = await loadXR();
+      if (n !== generation || !active()) return;
+      targetSetup = (canvas) => xr.XrController.configure({ imageTargetData: [imageData(canvas)] });
       anchor.clear();
-      anchor.add(model.root);
-      model.appearance(1 - input('alpha').valueAsNumber / 100, input('wire').checked);
-      if (mode === 'C' && ref) {
-        const ctx = ref.getContext('2d')!,
-          pixels = ctx.getImageData(0, 0, ref.width, ref.height);
-        for (let i = 0; i < pixels.data.length; i += 4) {
-          const y = Math.round(
-            0.299 * pixels.data[i] + 0.587 * pixels.data[i + 1] + 0.114 * pixels.data[i + 2],
-          );
-          pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = y;
-        }
-        ctx.putImageData(pixels, 0, 0);
-      }
-      const img =
-        mode === 'C' && ref
-          ? {
-              type: 'PLANAR',
-              name: 'onsite',
-              imagePath: ref.toDataURL('image/png'),
-              properties: {
-                top: 0,
-                left: 0,
-                width: ref.width,
-                height: ref.height,
-                originalWidth: ref.width,
-                originalHeight: ref.height,
-                isRotated: false,
-              },
-            }
-          : undefined;
-      stopTrack = track(xr, feed, img, {
+      stopTrack = track(xr, feed, undefined, {
         start(scene) {
           scene.add(anchor, new T.HemisphereLight(0xffffff, 0xa6b7ad, 2));
+        },
+        video() {
+          cameraLive = true;
+          actions();
         },
         update: onFrame,
         render() {
           const fn = snapshot;
           snapshot = null;
           photo = false;
-          if (fn && frame)
+          if (fn)
             try {
               fn();
             } catch (e) {
               guide(message(e));
             }
-          if (base) anchor.visible = input('visible').checked;
+          if (base || preview || candidate) anchor.visible = input('visible').checked;
         },
         failure: (s) => {
           if (n === generation)
@@ -444,7 +678,11 @@ export function mount() {
         target(d) {
           if (mode !== 'C' || !frame || !p.target || targetSeen || !auto || d.name !== 'onsite') return;
           const observed = d.scale * d.scaledWidth;
-          if (!Number.isFinite(observed) || Math.abs(observed / p.target.width - 1) > 0.25) {
+          if (
+            !Number.isFinite(observed) ||
+            observed <= 0 ||
+            (!estimated && Math.abs(observed / p.target.width - 1) > 0.25)
+          ) {
             guide('検出幅と実測幅の差が25%を超えています。ターゲットに近づき、幅を確認してください。');
             return;
           }
@@ -462,6 +700,57 @@ export function mount() {
           targetSeen = true;
         },
       });
+      const isCurrent = () => n === generation && active() && state !== 'エラー';
+      // Start camera tracking before requesting OpenCV, the model or a saved photo.
+      const requireCV = mode === 'B' || mode === 'D';
+      const cvReady = requireCV ? loadCV().catch(() => undefined) : undefined;
+      if (quick && imageMode()) {
+        void read<string | undefined>('profiles', 'draft:' + captureKey())
+          .then((d) => {
+            if (d && isCurrent() && !ref && !pendingPhoto) {
+              pendingPhoto = d;
+              actions();
+            }
+          })
+          .catch(() => {});
+      }
+      const captured =
+        quick && imageMode()
+          ? read<Profile['target']>('profiles', captureKey()).catch(() => undefined)
+          : undefined;
+      const newModel = await modelFor(p);
+      if (!isCurrent()) {
+        newModel.dispose();
+        return;
+      }
+      model = newModel;
+      extent = new T.Box3().setFromObject(model.root);
+      anchor.add(model.root);
+      model.appearance(1 - input('alpha').valueAsNumber / 100, input('wire').checked);
+      assetsReady = true;
+      if (frame) ready();
+      actions();
+      const [engine, saved] = await Promise.all([cvReady, captured]);
+      if (!isCurrent()) return;
+      cv = engine?.cv;
+      if (saved && !p.target && !ref) {
+        p.target = saved;
+        estimated = true;
+      }
+      if (imageMode() && p.target && !ref) {
+        const reference = await raster(p.target.image);
+        if (!isCurrent()) return;
+        ref = reference;
+        if (mode === 'C') targetSetup(ref);
+      }
+      if (requireCV && !cv) {
+        quick = true;
+        rec.mark('error', { reason: 'opencv-unavailable' });
+      }
+      if (frame && !base && !candidate) ready();
+      actions();
+      if (requireCV && !cv && !base)
+        guide('画像処理を読み込めません。建物をタップし「見た目で固定」で続けられます。');
     } catch (e) {
       if (n === generation) {
         if (active()) failure(message(e));
@@ -486,10 +775,12 @@ export function mount() {
     const permissions = [sensors.DeviceMotionEvent, sensors.DeviceOrientationEvent]
       .map((s) => s?.requestPermission?.())
       .filter(Boolean);
-    capPending = Promise.all(permissions)
+    capPending = Promise.allSettled(permissions)
       .then((values) => {
-        if (values.includes('denied')) throw Error('動作と方向のアクセスを許可して再試行してください。');
-        return launch(origin);
+        void launch(
+          origin,
+          values.some((v) => v.status === 'rejected' || v.value === 'denied'),
+        ).catch((e) => say('message', message(e)));
       })
       .catch((e) => say('message', message(e)))
       .finally(() => {
@@ -508,6 +799,18 @@ export function mount() {
     }
     const point = targets[taps.length];
     say('prompt', taps.length + 1 + ' / ' + targets.length + '　写真の「' + point.name + '」をタップ');
+    const predefined =
+      quick &&
+      p.model !== 'box' &&
+      point.name.startsWith('見本の丸 ') &&
+      !!guideVertices[p.model][p.points.indexOf(point)];
+    el('model-guide').hidden = !predefined;
+    if (predefined && p.model !== 'box') {
+      const vertex = guideVertices[p.model][p.points.indexOf(point)];
+      el<HTMLImageElement>('guide-image').src = withBase('/lab/building/' + p.model + '-points.png');
+      el('guide-dot').style.left = (vertex[0] / 640) * 100 + '%';
+      el('guide-dot').style.top = (vertex[1] / 300) * 100 + '%';
+    }
     const map = el<HTMLCanvasElement>('point-map');
     map.hidden = p.model !== 'box';
     if (!map.hidden) showPoint(map, p.dimensions, point.xyz);
@@ -636,7 +939,7 @@ export function mount() {
       aligned(base, 'manual', { adjust: adjustment('adj-') });
       return;
     }
-    unplace();
+    if (!quick) unplace();
     arm(mode);
     if (mode === 'A') {
       const pos = new T.Vector3().setFromMatrixPosition(frame.cameraWorld),
@@ -680,7 +983,10 @@ export function mount() {
         guide(message(e));
       }
     };
-  input('visible').onchange = apply;
+  input('visible').onchange = () => {
+    if (preview || candidate) anchor.visible = input('visible').checked;
+    else apply();
+  };
   for (const id of ['alpha', 'wire'])
     input(id).oninput = () =>
       model?.appearance(1 - input('alpha').valueAsNumber / 100, input('wire').checked);
@@ -760,10 +1066,10 @@ export function mount() {
     say(
       'prepare',
       method === 'B'
-        ? '寸法と角を準備する'
+        ? '実測した点を使う（任意）'
         : method === 'E'
           ? '比較する建物モデルを選ぶ'
-          : '画像と取付位置を準備する',
+          : '実測した画像設定を使う（任意）',
     );
     el('baseline').hidden = !baseline;
     el('distance-label').hidden = sel('method').value !== 'A';
@@ -803,10 +1109,19 @@ export function mount() {
   act('prepare', prepare);
   el('open-baseline').onclick = () => {
     try {
-      p = profiles.get();
+      p = currentProfile();
+      quick = false;
       const b = sel('baseline-method').value;
       if (b === 'webxr' && !canXR) throw Error('この端末はimmersive-arに対応していません。');
       const site = sel('site').value === 'miyako' ? 'heigawa-suimon' : 'lab-chiiki2';
+      const siteModel = site === 'heigawa-suimon' ? 'gate' : 'campus';
+      const actualModel =
+        b === 'webxr'
+          ? 'gate'
+          : b === 'marker' || p.model === 'box' || siteModel === 'gate'
+            ? siteModel
+            : p.model;
+      if (actualModel !== p.model) p = { ...initial(sel('site').value), model: actualModel };
       const path =
         b === 'webxr'
           ? '/ar/place/'
@@ -814,14 +1129,7 @@ export function mount() {
             b +
             '/?loc=' +
             site +
-            (site === 'lab-chiiki2' && p.model === 'gate' ? '&model=gate' : '');
-      if (
-        p.model === 'box' ||
-        (b === 'webxr' && p.model !== 'gate') ||
-        (b === 'marker' && p.model !== (site === 'heigawa-suimon' ? 'gate' : 'campus')) ||
-        (site === 'heigawa-suimon' && p.model === 'campus')
-      )
-        throw Error('この比較方式で使える同一の水門または地域連携棟モデルを選択してください。');
+            (siteModel === 'campus' && actualModel === 'gate' ? '&model=gate' : '');
       mode = 'E-' + b;
       compareWindow = window.open(withBase(path), 'arv2-baseline');
       if (!compareWindow) throw Error('比較画面を開くためポップアップを許可してください。');
@@ -847,6 +1155,7 @@ export function mount() {
     capabilities().then((c) => {
       canAR = c.secure && c.camera && c.gl && c.wasm;
       canXR = c.webxr;
+      sel('baseline-method').querySelector<HTMLOptionElement>('[value=webxr]')!.disabled = !canXR;
       baselineHelp();
       selectMethod();
       say(

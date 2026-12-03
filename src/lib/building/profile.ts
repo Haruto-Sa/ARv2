@@ -41,10 +41,10 @@ export function initial(site: string): Profile {
   return {
     version: 1,
     name: gate ? '閉伊川水門' : '第二地域連携棟',
-    model: gate ? 'gate' : 'box',
+    model: gate ? 'gate' : 'campus',
     dimensions: [2, 2, 1],
     measured: false,
-    points: gate ? [] : corners([2, 2, 1]),
+    points: [],
     adjust: identityAdjust(),
   };
 }

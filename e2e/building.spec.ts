@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { guideVertices } from '../src/lib/building/camera-registration';
 const base = (process.env.DEPLOY_TARGET === 'gh-pages' ? '/ARv2' : '') + '/lab/building/';
 const fixture = `
 const get=()=>window.THREE;
@@ -6,7 +7,7 @@ let modules=[],timer,scene,camera,cnv;
 window.testPoseX=0;window.testNormal=true;
 const empty=()=>({});
 window.XR8={loadChunk:async()=>{},clearCameraPipelineModules(){modules=[]},addCameraPipelineModules(m){modules=m},
-GlTextureRenderer:{pipelineModule:empty},XrController:{configure(c){if(c.scale!=='absolute')throw Error('scale')},pipelineModule:empty,updateCameraProjectionMatrix(){}},
+GlTextureRenderer:{pipelineModule:empty},XrController:{configure(c){if(c.scale && c.scale!=='absolute')throw Error('scale')},pipelineModule:empty,updateCameraProjectionMatrix(){}},
 Threejs:{pipelineModule:empty,xrScene:()=>({scene,camera})},run({canvas}){
  const T=get();cnv=canvas;scene=new T.Scene();camera=new T.PerspectiveCamera(60,canvas.width/canvas.height,.1,200);const mod=modules.at(-1);
  mod.onStart();timer=setInterval(()=>{const ctx=canvas.getContext('2d');ctx.fillStyle='#425755';ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -44,6 +45,7 @@ test('building field PnP freezes a camera frame, validates an independent point 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base);
   await page.locator('#method').selectOption('B');
+  await page.locator('#model').selectOption('box');
   await page.locator('#config summary').first().click();
   await page.locator('#measured').check();
   await page.locator('#start').click();
@@ -77,8 +79,11 @@ test('building site scope, setup errors, and library network failure @touch', as
   await page.setViewportSize({ width: 375, height: 667 });
   await page.goto(base);
   await page.locator('#method').selectOption('B');
+  await mock(page);
   await page.locator('#start').click();
-  await expect(page.locator('#message')).toContainText('独立検証点');
+  await expect(page.locator('#align')).toBeVisible();
+  await page.locator('#end').click();
+  await page.reload();
   await page.locator('#site').selectOption('miyako');
   await expect(page.locator('#model')).toHaveValue('gate');
   await page.locator('#method').selectOption('A');
@@ -250,6 +255,7 @@ test('full camera frame stays visible on a high-density screen, after rotation a
     );
     await page.goto(base);
     await page.locator('#method').selectOption('B');
+    await page.locator('#model').selectOption('box');
     await page.locator('#prepare').click();
     await expect(page.locator('#config')).toHaveAttribute('open', '');
     await page.locator('#measured').check();
@@ -301,6 +307,7 @@ test('each method explains the next action and the target preset uses measured b
   }
   await page.locator('#prepare').click();
   await expect(page.locator('#model')).toBeFocused();
+  await page.locator('#model').selectOption('box');
   await page.locator('#method').selectOption('D');
   await page.locator('#prepare').click();
   await expect(page.locator('#use-print')).toBeFocused();
@@ -309,4 +316,213 @@ test('each method explains the next action and the target preset uses measured b
   await expect(page.locator('#target-z')).toHaveValue('0.5');
   await expect(page.locator('#points')).toHaveValue(/右側面・上辺中央/);
   await expect(page.locator('#measured')).not.toBeChecked();
+});
+
+for (const method of ['C', 'D'])
+  test(
+    method + ' registers a real camera crop on an empty profile and places the selected model',
+    async ({ page }) => {
+      const code = fixture
+        .replace('configure(c){', 'configure(c){window.registered=c.imageTargetData;')
+        .replace(
+          'mod.onStart();timer=',
+          `
+    window.sceneForTest=scene;
+    const patch=document.createElement('canvas');patch.width=patch.height=320;
+    const q=patch.getContext('2d');q.fillStyle='white';q.fillRect(0,0,320,320);let seed=38;
+    const rand=()=> (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+    for(let i=0;i<500;i++){q.fillStyle='rgb('+Math.round(rand()*255)+',50,25)';q.fillRect(rand()*319,rand()*319,5+rand()*24,5+rand()*24);}
+    mod.onStart();timer=`,
+        )
+        .replace(
+          'mod.onRender();',
+          `
+    const side=Math.round(.6*Math.min(canvas.width,canvas.height));
+    ctx.drawImage(patch,(canvas.width-side)/2,(canvas.height-side)/2,side,side);
+    if(window.registered?.length)mod.listeners[0].process({detail:{name:'onsite',scale:1,scaledWidth:2,position:{x:0,y:1,z:-4},rotation:{x:0,y:0,z:0,w:1}}});
+    mod.onRender();`,
+        );
+      await page.route('**/vendor/xr/xr.js', (r) =>
+        r.fulfill({ contentType: 'text/javascript', body: code }),
+      );
+      await page.setViewportSize({ width: 412, height: 824 });
+      await page.goto(base);
+      await page.locator('#method').selectOption(method);
+      await page.locator('#start').click();
+      await expect(page.getByRole('button', { name: '枠内の写真を登録', exact: true })).toBeVisible();
+      const anchor = () =>
+        page.evaluate(() => {
+          const obj = (
+            window as unknown as { sceneForTest: import('three').Scene }
+          ).sceneForTest.children.find((x) => x.type === 'Group')!;
+          return {
+            visible: obj.visible,
+            mesh: obj.getObjectByProperty('isMesh', true) !== undefined,
+            x: obj.position.x,
+          };
+        });
+      await expect.poll(anchor).toMatchObject({ visible: true, mesh: true });
+      const x = (await anchor()).x;
+      await page.locator('#feed').click({ position: { x: 110, y: 165 } });
+      expect((await anchor()).x).not.toBeCloseTo(x);
+      await page.locator('#capture-ref').click();
+      if (method === 'D') await page.getByRole('button', { name: '候補を見て固定' }).click();
+      await expect(page.locator('#state')).toHaveText('追跡中');
+      const fixed = (await anchor()).x;
+      await page.evaluate(() => Object.assign(window, { testPoseX: 1 }));
+      await expect.poll(async () => (await anchor()).x).toBe(fixed);
+      await page.locator('#end').click();
+      await page.locator('#start').click();
+      if (method === 'C') await expect(page.locator('#state')).toHaveText('追跡中');
+      else await expect(page.getByRole('button', { name: '候補を見て固定' })).toBeVisible();
+      await page.locator('#end').click();
+      await page.locator('#results summary').click();
+      await expect(page.locator('#saved')).toContainText('2 件');
+    },
+  );
+
+for (const site of ['campus', 'miyako'])
+  test('B uses the ' + site + ' GLB vertices and a held-out camera tap with no setup', async ({ page }) => {
+    await mock(page);
+    await page.setViewportSize({ width: 840, height: 600 });
+    await page.goto(base);
+    await page.locator('#site').selectOption(site);
+    await page.locator('#method').selectOption('B');
+    await page.locator('#start').click();
+    await page.locator('#align').click();
+    await expect(page.locator('#still')).toBeVisible();
+    await expect(page.locator('#guide-image')).toBeVisible();
+    const coords = await page.evaluate(
+      async ({ site, pts }) => {
+        const T = (window as unknown as { THREE: typeof import('three') }).THREE;
+        const c = document.querySelector<HTMLCanvasElement>('#still')!,
+          b = c.getBoundingClientRect();
+        const gate = site === 'miyako';
+        const m = new T.Matrix4()
+          .makeRotationY(gate ? -1.25 : -0.45)
+          .setPosition(0, gate ? -17 : -2, gate ? -130 : -60);
+        const f = c.height / (2 * Math.tan(Math.PI / 6));
+        return pts.map((v) => {
+          const p = new T.Vector3(v[2], v[3], v[4]).applyMatrix4(m);
+          return [
+            b.left + b.width * (0.5 + (p.x * f) / (-p.z * c.width)),
+            b.top + b.height * (0.5 - ((p.y - 1) * f) / (-p.z * c.height)),
+          ];
+        });
+      },
+      { site, pts: guideVertices[site === 'miyako' ? 'gate' : 'campus'] },
+    );
+    for (const [x, y] of coords) await page.mouse.click(x, y);
+    await expect(page.locator('#state')).toHaveText('追跡中');
+    await expect(page.locator('#guide')).toContainText('独立点の最大ずれ');
+    await page.locator('#end').click();
+  });
+
+test('C can capture and place a GLB on a camera frame before tracking and carry the draft into tracking', async ({
+  page,
+}) => {
+  await page.route('**/vendor/xr/xr.js', (r) =>
+    r.fulfill({
+      contentType: 'text/javascript',
+      body: fixture.replace('window.testNormal=true', 'window.testNormal=false'),
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base);
+  await page.locator('#method').selectOption('C');
+  await page.locator('#start').click();
+  await page.getByRole('button', { name: '枠内の写真を仮撮影' }).click();
+  await expect(page.locator('#pending-image')).toBeVisible();
+  await page.locator('#photo-align').click();
+  const canvas = page.locator('#photo-result');
+  await expect(page.locator('#photo-save')).toBeEnabled();
+  const before = await canvas.evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  await canvas.click({ position: { x: 42, y: 75 } });
+  await page.locator('#photo-larger').click();
+  expect(await canvas.evaluate((c) => (c as HTMLCanvasElement).toDataURL())).not.toBe(before);
+  await page.locator('#photo-save').click();
+  await expect(page.locator('#photo-placement')).not.toBeVisible();
+  await expect(page.locator('#state')).toHaveText('初期化中');
+  await page.evaluate(() => Object.assign(window, { testNormal: true }));
+  await page.getByRole('button', { name: '同じ目印に合わせて登録' }).click();
+  await expect(page.locator('#pending-image')).toBeHidden();
+  await page.locator('#end').click();
+  await page.locator('#results summary').click();
+  await expect(page.locator('#saved')).toContainText('1 件');
+  const row = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((ok) => {
+      const r = indexedDB.open('arv2-building-v1');
+      r.onsuccess = () => ok(r.result);
+    });
+    return new Promise<{ events: { event: string }[] }>((ok) => {
+      const r = db.transaction('records').objectStore('records').getAll();
+      r.onsuccess = () => {
+        ok(r.result[0]);
+        db.close();
+      };
+    });
+  });
+  expect(row.events.filter((e) => e.event === 'photo-placement')).toHaveLength(1);
+  expect(row.events.filter((e) => e.event === 'aligned')).toHaveLength(0);
+});
+
+test('D opens a rear camera and captures a target when the motion permission is denied', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'DeviceMotionEvent', {
+      configurable: true,
+      value: { requestPermission: async () => 'denied' },
+    });
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      if (c?.audio !== false) throw Error('camera only');
+      const img = document.createElement('canvas');
+      img.width = 320;
+      img.height = 240;
+      const ctx = img.getContext('2d')!;
+      const stream = img.captureStream(10);
+      setInterval(() => {
+        ctx.fillStyle = '#abcdef';
+        ctx.fillRect(0, 0, 320, 240);
+      }, 80);
+      Object.assign(window, { rawTrack: stream.getVideoTracks()[0] });
+      return stream;
+    };
+  });
+  await page.goto(base);
+  await page.locator('#method').selectOption('D');
+  await page.locator('#start').click();
+  await expect(page.locator('#state')).toHaveText('カメラのみ');
+  await expect(page.locator('#photo-feed')).toBeVisible();
+  await page.locator('#capture-ref').click();
+  await expect(page.locator('#pending-image')).toBeVisible();
+  await page.locator('#photo-align').click();
+  await expect(page.locator('#photo-save')).toBeEnabled();
+  await page.locator('#photo-close').click();
+  await page.locator('#end').click();
+  expect(
+    await page.evaluate(() => (window as unknown as { rawTrack: MediaStreamTrack }).rawTrack.readyState),
+  ).toBe('ended');
+});
+
+test('B displays the selected model while OpenCV is still loading', async ({ page }) => {
+  let release!: () => void;
+  const done = new Promise<void>((ok) => {
+    release = ok;
+  });
+  await page.route('**/vendor/opencv.js', async (r) => {
+    await done;
+    await r.abort();
+  });
+  try {
+    await mock(page);
+    await page.goto(base);
+    await page.locator('#method').selectOption('B');
+    await page.locator('#start').click();
+    await expect(page.locator('#touch-fit')).toBeVisible();
+    await expect(page.locator('#align')).toBeHidden();
+    await page.locator('#visual-confirm').click();
+    await expect(page.locator('#state')).toHaveText('追跡中');
+  } finally {
+    release();
+  }
+  await page.locator('#end').click();
 });

@@ -25,11 +25,15 @@ def plot(trials, output):
         ("pose", "frameMs", "Frame interval (ms)", 1),
         ("orb-candidate", "processingMs", "Recognition processing (ms)", 1),
     ]
-    groups = sorted({(t["site"], t["method"]) for t in trials})
+    def trial_group(trial):
+        method = trial["method"] + (" (camera)" if trial.get("registration") == "camera" else "")
+        return trial["site"], method
+
+    groups = sorted({trial_group(t) for t in trials})
     for ax, (event, key, title, scale) in zip(axes.flat, metrics):
         for i, group in enumerate(groups):
             for trial in trials:
-                if (trial["site"], trial["method"]) != group:
+                if trial_group(trial) != group:
                     continue
                 samples = [
                     e[key] * scale
@@ -41,7 +45,7 @@ def plot(trials, output):
         ax.set_title(title)
     success = axes.flat[-1]
     for i, group in enumerate(groups):
-        rows = [t for t in trials if (t["site"], t["method"]) == group]
+        rows = [t for t in trials if trial_group(t) == group]
         attempted = [
             t for t in rows if any(e["event"] == "attempt" for e in t["events"])
         ]

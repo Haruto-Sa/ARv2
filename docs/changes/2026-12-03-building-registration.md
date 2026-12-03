@@ -47,3 +47,11 @@ Astro 7、TypeScript、Three.js r175。公開設定の原寸水門GLBを共用�
 実験ページではカメラが報告した映像の幅・高さを描画バッファに使い、CSS表示寸法を別に決める。映像と操作欄の領域を分け、縦横回転時にも全体を収める。レンズ倍率やSLAMの射影行列の数値は変更しない。A〜Eは開始前に方式別の3手順を表示する。Aは仮置きと確定、Bは角の名前と直方体上の位置、C・Dは自動読取、Eは比較画面から戻って成否を選ぶ操作を案内する。[XR8の映像寸法](https://8thwall.org/docs/api/engine/camerapipelinemodule/onstart)・[カメラ状態の通知](https://8thwall.org/docs/api/engine/camerapipelinemodule/oncamerastatuschange)・[当日手順](../eval/building-field-protocol.md)（12月3日確認）。
 
 12:18 JST、型検査・Oxlint・設定検証、Vitest 83件、実験ページのPlaywright 8件を確認。模擬カメラ480×640から横640×480への切替、回転時の撮り直し、既知の角のタップによるPnP確定、画像読取、WebKitによる全方式の案内、オフライン再読込を含む。現地レンズの画角と建物を撮影できる距離は実機で確認する。
+
+## 12月3日　スマートフォンのカメラから登録
+
+実験者からAとGPS以外は入力不足で起動できないとの報告。旧版 `c808bab` のB〜DはARを開始する前に実測点または実測した画像設定を要求した。カメラの開始、モデルの読み込み、OpenCVの初期化を切り分けた。大学と宮古のGLBから目印の見本を作り、Bでは写真上の6点と独立1点で合わせる。CとDではカメラの枠内を撮って同じ端末に登録する。追跡待ちでも撮影でき、モーション権限を拒否した時は背面カメラで撮影・写真上のモデル位置合わせを続けられる。[判断記録](../decisions/0017-camera-first-registration.md)・[数値を入力せずに試す手順](../eval/building-field-protocol.md)。
+
+13:03 JST、`npm run check` はエラー0（既存のbaseUrl警告）、`npm run validate-config` は2地点成功、変更範囲のOxlintは指摘0、`npm test` は83件成功。`CI=1 npm run test:e2e -- e2e/building.spec.ts` は15件成功。保存済み設定のない両GLBのPnP、画像登録と再利用、実OpenCVでのORB候補、OpenCVの遅延中の目視配置、追跡開始前の下書き、モーション拒否時の撮影・終了時のカメラ解放を含む。
+
+配布版XR8とChromiumの模擬カメラ映像640×480でも、C・Dで追跡がLIMITED/INITIALIZINGの間に目印を仮撮影し、静止画に大学GLBを重ねてタップ操作で描画画素が変わることを確認した。試験側で映像とモーションイベントを与えた。ワールド固定の自動試験は合成姿勢、Cの認識通知は模擬イベントを使用。現場のiPhone/Androidでの初回認識・回り込み・復帰と、水門や地域連携棟への絶対精度は未測定。最新の配信コミットとCIの記録は[PR #42](https://github.com/Haruto-Sa/ARv2/pull/42)を参照。

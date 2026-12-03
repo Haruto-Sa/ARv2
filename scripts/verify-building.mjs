@@ -36,6 +36,8 @@ for (const [target, original] of [
   ],
   ['lab/building/vendor/xr/LICENSE', 'node_modules/@8thwall/engine-binary/dist/LICENSE'],
   ['lab/building/vendor/opencv.js', 'node_modules/@techstark/opencv-js/dist/opencv.js'],
+  ['lab/building/campus-points.png','public/lab/building/campus-points.png'],
+  ['lab/building/gate-points.png','public/lab/building/gate-points.png'],
   ['models/suimon-kousin.glb', 'public/models/suimon-kousin.glb'],
   ['models/lab-chiiki2.glb', 'public/models/lab-chiiki2.glb'],
 ]) {

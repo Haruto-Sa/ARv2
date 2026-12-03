@@ -93,6 +93,33 @@ export async function loadXR() {
   await xr.loadChunk('slam');
   return xr;
 }
+export function imageData(ref: HTMLCanvasElement) {
+  const copy = document.createElement('canvas');
+  copy.width = ref.width;
+  copy.height = ref.height;
+  const ctx = copy.getContext('2d')!;
+  ctx.drawImage(ref, 0, 0);
+  const pixels = ctx.getImageData(0, 0, copy.width, copy.height);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const v = Math.round(0.299 * pixels.data[i] + 0.587 * pixels.data[i + 1] + 0.114 * pixels.data[i + 2]);
+    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = v;
+  }
+  ctx.putImageData(pixels, 0, 0);
+  return {
+    type: 'PLANAR',
+    name: 'onsite',
+    imagePath: copy.toDataURL('image/png'),
+    properties: {
+      top: 0,
+      left: 0,
+      width: copy.width,
+      height: copy.height,
+      originalWidth: copy.width,
+      originalHeight: copy.height,
+      isRotated: false,
+    },
+  };
+}
 export async function capabilities() {
   const nav = navigator as Navigator & { xr?: { isSessionSupported(mode: string): Promise<boolean> } };
   return {
@@ -109,6 +136,7 @@ export function track(
   image: object | undefined,
   cb: {
     start(scene: T.Scene): void;
+    video(): void;
     update(f: Frame | null, reason: string): void;
     render(): void;
     failure(s: string): void;
@@ -124,6 +152,7 @@ export function track(
   // rectangle independent and match the buffer aspect to the camera XR8 processes.
   function fit() {
     const scale = Math.min(viewport.clientWidth / canvas.width, viewport.clientHeight / canvas.height);
+    viewport.style.setProperty('--aim-side', Math.min(canvas.width, canvas.height) * scale * 0.6 + 'px');
     canvas.style.setProperty('--feed-width', canvas.width * scale + 'px');
     canvas.style.setProperty('--feed-height', canvas.height * scale + 'px');
   }
@@ -145,6 +174,7 @@ export function track(
       const { scene, camera } = xr.Threejs.xrScene();
       xr.XrController.updateCameraProjectionMatrix({ origin: camera.position, facing: camera.quaternion });
       cb.start(scene);
+      cb.video();
     },
     onUpdate({ processCpuResult }) {
       if (!active) return;

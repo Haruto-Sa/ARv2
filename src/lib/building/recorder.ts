@@ -4,6 +4,7 @@ export type Trial = {
   id: string;
   site: string;
   method: string;
+  registration?: 'camera';
   device: string;
   build: string;
   engine: string;
