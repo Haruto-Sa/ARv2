@@ -31,8 +31,8 @@ const { cameraOnly = false }: {cameraOnly?: boolean} = Astro.props;
     <button id="lens-save" type="button" disabled>数値記録を保存 (JSON)</button>
     <button id="lens-close" type="button">{cameraOnly ? 'カメラを閉じる' : 'ARに戻る'}</button>
   </section>
+  <video id="lens-live" muted playsinline autoplay></video>
   <section id="lens-aim" hidden>
-    <video id="lens-live" muted playsinline autoplay></video>
     <p id="lens-aim-guide"></p>
     <div><button id="lens-freeze" type="button" disabled>この向きで撮る</button>
     <button id="lens-back" type="button">測定を戻る</button></div>
@@ -72,8 +72,9 @@ const { cameraOnly = false }: {cameraOnly?: boolean} = Astro.props;
   #lens-history { padding-left: 1.5rem; max-height: 7rem; overflow: auto; }
   #lens-dialog:has(#lens-picker:not([hidden])) { width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; padding: .6rem; }
   #lens-dialog:has(#lens-aim:not([hidden])) { width: var(--lab-camera-width); height: var(--lab-camera-height); max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; }
-  #lens-aim:not([hidden]) { position: absolute; inset: 0; background: #142934; }
-  #lens-live { width: 100%; height: 100%; object-fit: cover; }
+  #lens-aim:not([hidden]) { position: absolute; inset: 0; }
+  #lens-live { position: absolute; top: 0; left: 0; width: 1px; height: 1px; object-fit: cover; pointer-events: none; }
+  #lens-dialog:has(#lens-aim:not([hidden])) #lens-live { width: 100%; height: 100%; }
   #lens-aim p, #lens-aim div { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; }
   #lens-aim p { top: max(1rem, env(safe-area-inset-top)); width: min(85%, 32rem); padding: .5rem; background: #142934e8; border-radius: .5rem; }
   #lens-aim div { bottom: max(1rem, env(safe-area-inset-bottom)); width: 100%; }

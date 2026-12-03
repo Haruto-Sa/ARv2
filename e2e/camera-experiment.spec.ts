@@ -130,6 +130,11 @@ test.describe('室内の光学測定', () => {
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.getByLabel('紙の横幅').fill('30'); await page.getByLabel('レンズから紙まで').fill('100');
       await page.getByRole('button',{name:'紙の両端で画角を測る'}).click();
+      await expect(page.locator('video')).toHaveCount(1);
+      await expect.poll(() => page.locator('#lens-live').evaluate(el => {
+        const stream = (el as HTMLVideoElement).srcObject as MediaStream;
+        return stream.getVideoTracks()[0] === (window as Window & {exerciseTrack?:MediaStreamTrack}).exerciseTrack;
+      })).toBe(true);
       await page.getByRole('button',{name:'この向きで撮る'}).click();
       const photo = page.locator('#lens-photo canvas'), rect = (await photo.boundingBox())!;
       for (const x of [.22,.78]) await photo.click({position:{x:rect.width*x,y:rect.height*.5}});

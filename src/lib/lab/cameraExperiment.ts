@@ -66,7 +66,7 @@ function record(data: object, description: string) {
 
 function endPick() {
   sample = null;
-  live.pause(); live.srcObject = null;
+  if (!cameraOnly) { live.pause(); live.srcObject = null; }
   element('aim').hidden = true;
   element('photo').replaceChildren();
   element('picker').hidden = true;
@@ -116,30 +116,31 @@ open.onclick = async () => {
   open.disabled = true;
   const access = element('access');
   access.textContent = '背面カメラの準備中…';
-  const video = document.createElement('video');
-  video.muted = true; video.autoplay = true; video.playsInline = true;
-  // Keeping the element in the document allows inline playback on mobile Safari.
-  video.style.cssText = 'position:fixed;width:1px;height:1px;pointer-events:none';
-  document.body.append(video);
+  // Keep the same playing track and element from permission through capture on Safari.
+  const fitButton = element<HTMLButtonElement>('fit');
+  fitButton.disabled = true;
   let stream: MediaStream | undefined;
   let closed = false;
   const stop = () => {
     closed = true;
     stream?.getTracks().forEach(track => track.stop());
-    video.srcObject = null; video.remove(); scene = null;
+    live.pause(); live.srcObject = null; scene = null;
   };
   stopCamera = stop;
   try {
     stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}, audio:false});
     if (closed) { stop(); return; }
-    video.srcObject = stream;
-    await video.play();
-    if (closed) return;
-    scene = {cameraFeed:video};
-    access.textContent = '';
+    live.srcObject = stream;
     dialog.showModal();
+    await live.play();
+    if (closed) return;
+    scene = {cameraFeed:live};
+    fitButton.disabled = false;
+    access.textContent = '';
   } catch {
+    if (closed) return;
     stop();
+    if (dialog.open) dialog.close();
     access.textContent = 'カメラを開けませんでした。ブラウザでカメラを許可して、もう一度押してください。';
   } finally { open.disabled = false; }
 };
@@ -185,9 +186,9 @@ async function begin(action: Action) {
     element('aim').hidden = false;
     element('aim-guide').textContent = action === 'corner' ? '採点する実物の角に向け、静止して撮ります。' : '紙の両端が見えるよう中央に映し、正面から撮ります。';
     freeze.disabled = true;
-    live.srcObject = scene.cameraFeed!.srcObject;
+    if (!cameraOnly) live.srcObject = scene.cameraFeed!.srcObject;
     const aiming = sample;
-    try { await live.play(); }
+    try { if (!cameraOnly || live.paused) await live.play(); }
     catch (error) { if (sample !== aiming) return; throw error; }
     if (sample === aiming) freeze.disabled = false;
   } catch (e) { endPick(); output.textContent = (e as Error).message; }
@@ -199,7 +200,7 @@ freeze.onclick = () => {
   try {
     sample.frames = captureFrames(scene, live, sample.view, sample.action === 'corner' ? fit!.fov : undefined);
     sample.atMs = performance.now() - created;
-    live.pause(); live.srcObject = null;
+    if (!cameraOnly) { live.pause(); live.srcObject = null; }
     element('aim').hidden = true;
     element('picker').hidden = false;
     showFrame();
