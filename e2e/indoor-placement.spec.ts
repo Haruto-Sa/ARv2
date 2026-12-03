@@ -21,7 +21,7 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
   if (method === 'deviceorientation') placements.push('miyako');
   for (const placement of placements) {
     test(`@webgl 固定地点で実GLBが描画され、回転と歩行で視点が変わる ${method} ${placement}`, async ({ page, context }) => {
-      test.setTimeout(60000);
+      test.setTimeout(placement === 'miyako' ? 90_000 : 60_000);
       const indoor = placement === 'indoor';
       const miyako = placement === 'miyako';
       const campusBuilding = placement === 'campus-building';
@@ -89,12 +89,22 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
           await expect(page.getByText(/距離: 100 m/)).toBeVisible({ timeout: 25000 });
         }
         await page.getByRole('button', { name: '位置合わせを開始' }).click();
-        if (campusBuilding) await page.evaluate(() => {
+        const confirm = page.getByRole('button', { name: 'この位置で確定' });
+        if (miyako) {
+          await context.setGeolocation({ latitude, longitude, accuracy: 60 });
+          await expect(confirm).toBeDisabled();
+          await page.locator('#align-touch-layer').tap();
+          await expect(page.getByRole('button', { name: '合わせ直す' })).toHaveCount(0);
+          await context.setGeolocation({ latitude, longitude, accuracy: 0.5 });
+          await expect(confirm).toBeEnabled();
+        }
+        if (campusBuilding || miyako) await page.evaluate(() => {
           // The next relative sensor sample after confirmation represents a new heading.
           window.indoorTestHoldSensor = true;
-          window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 90, gamma: 0 }));
+          window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: window.indoorTestAlpha, beta: 90, gamma: 0 }));
         });
-        await page.locator('#align-touch-layer').tap();
+        if (miyako) await confirm.tap();
+        else await page.locator('#align-touch-layer').tap();
         await expect(page.getByRole('button', { name: '合わせ直す' })).toBeVisible();
       }
       const pose = () => page.evaluate(() => window.indoorTestPose);

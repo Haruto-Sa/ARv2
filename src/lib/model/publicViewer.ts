@@ -127,7 +127,9 @@ export async function startViewer() {
   }
   function render(time: number) {
     frame = 0;
-    const dt = Math.min((time - (previousTime ?? time)) / 1000, .1);
+    // Active elapsed time controls the clip and its captions, even on slow renderers.
+    // cancelRender resets the clock while the page is hidden.
+    const dt = (time - (previousTime ?? time)) / 1000;
     previousTime = playback.playing || drill.phase === 'closing' ? time : undefined;
     if (drill.phase === 'closing') { drill.update(dt); syncPlayback(); }
     if (playback.playing) { playback.update(dt); syncPlayback(); }

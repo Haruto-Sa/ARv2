@@ -17,16 +17,7 @@ const { anchors = false, navLinks } = Astro.props;
 
 <header class="site-header">
   <a class="site-brand" href={withBase('/')}>
-    <svg class="site-mark" viewBox="0 0 24 24" aria-hidden="true">
-      <clipPath id="site-mark-clip">
-        <circle cx="12" cy="12" r="12" />
-      </clipPath>
-      <g clip-path="url(#site-mark-clip)">
-        <rect width="24" height="24" fill="var(--water-soft)" />
-        <path d="M-2 15 L6 6 L11 12 L15 5 L26 15 L26 26 L-2 26 Z" fill="var(--accent2)" />
-        <path d="M-2 20 C5 15 9 23 15 18 C19 15 21 20 26 17 L26 26 L-2 26 Z" fill="var(--water)" />
-      </g>
-    </svg>
+    <img class="site-mark" src={withBase('/icons/heigawa-32.png')} width="22" height="22" alt="" />
     <span class="site-title">閉伊川水門プロジェクト</span>
   </a>
   <nav class="site-nav" data-anchors={anchors ? 'true' : 'false'}>
@@ -105,6 +96,7 @@ const { anchors = false, navLinks } = Astro.props;
     text-decoration: none;
   }
   .site-mark {
+    border-radius: 5px;
     width: 22px;
     height: 22px;
     flex: none;

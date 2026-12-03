@@ -3,11 +3,13 @@ import ComparisonNavigation from '../../../layouts/ComparisonNavigation.astro';
 import ArPageLayout from '../../../layouts/ArPageLayout.astro';
 import StagePanels from '../../../ar-engines/deviceorientation/components/StagePanels.svelte';
 import TrackingBanner from '../../../ar-engines/deviceorientation/components/TrackingBanner.svelte';
+import CameraExperiment from '../../../components/lab/CameraExperiment.astro';
 import DebugOverlay from '../../../ar-engines/deviceorientation/components/DebugOverlay.svelte';
 ---
 
 <ArPageLayout title="水門 AR(Pattern C: DeviceOrientation)">
   <ComparisonNavigation />
+  <CameraExperiment />
   <!--
     ステージ別UI(intro/gps-acquiring/coarse/aligning/anchored/error)は
     StagePanels.svelteが一括で扱う。バナーとデバッグオーバーレイは独立した
