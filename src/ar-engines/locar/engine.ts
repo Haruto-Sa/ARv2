@@ -39,6 +39,7 @@ type GpsSample = {
 };
 
 export type LocationSceneOptions = {
+  onGpsWait?: (message: string) => void;
   site: { latitude: number; longitude: number };
   gpsMinDistance?: number;
   gpsMinAccuracy?: number;
@@ -156,7 +157,7 @@ export class LocationScene {
       gpsMinAccuracy: this.gpsMinAccuracy,
     });
     this.locationBased.setProjection(siteProjection(options.site.latitude, options.site.longitude));
-    this.startGeolocationWatch();
+    this.startGeolocationWatch(options.onGpsWait);
 
     this.deviceControls = new DeviceOrientationControls(this.camera, {
       enablePermissionDialog: false,
@@ -219,8 +220,9 @@ export class LocationScene {
 
   // --- GPS filtering ---
 
-  private startGeolocationWatch(): void {
+  private startGeolocationWatch(report?: (message: string) => void): void {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      report?.('このブラウザは位置情報に対応していません。');
       console.warn('[LocationScene] Geolocation API が利用できません');
       return;
     }
@@ -228,9 +230,14 @@ export class LocationScene {
     try {
       this.geolocationWatchId = navigator.geolocation.watchPosition(
         (position) => {
+          if (position.coords.accuracy > this.gpsMinAccuracy)
+            report?.(`GPSの精度は約${Math.round(position.coords.accuracy)} mです。${this.gpsMinAccuracy} m以内の測位を待っています。`);
           this.handleGpsPosition(position);
         },
         (error) => {
+          report?.(error.code === 1
+            ? '位置情報が許可されていません。ブラウザの設定で許可して開き直してください。'
+            : '現在地を取得できません。空が見える場所で再測位を待ってください。');
           console.warn('[LocationScene] GPS 取得中にエラーが発生しました', error);
         },
         {

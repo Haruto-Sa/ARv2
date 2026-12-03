@@ -15,8 +15,14 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'no
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
+export function includeLabBuild() {
+  if (process.env.INCLUDE_LAB !== undefined) return /^(1|true)$/i.test(process.env.INCLUDE_LAB);
+  return process.env.WORKERS_CI === '1' && process.env.WORKERS_CI_BRANCH === 'experiment/building-registration'
+    && process.env.DEPLOY_TARGET !== 'gh-pages';
+}
+
 export function stripLab() {
-  const includeLab = /^(1|true)$/i.test(process.env.INCLUDE_LAB ?? '');
+  const includeLab = includeLabBuild();
 
   return {
     name: 'strip-lab',

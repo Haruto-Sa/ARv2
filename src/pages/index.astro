@@ -1,60 +1,19 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import MenuIconChip from '../components/MenuIconChip.astro';
 import { withBase } from '../lib/paths';
+import { experiences as rawExperiences } from '../lib/content/experiences';
 
-// 体験メニュー。active なものだけリンクを持つ。soon はプレースホルダー(クリック不可)。
-// 開発者向けの比較ページ・検証用地点・デバッグUIは公開版に出さない(docs/ar-spec.md §6)。
-// ユーザー指定の6要素(現地AR・平面AR・水門3Dシミュレーション・小本川流木捕捉工シミュレーション・
-// Matterport・360度動画)は追加・削除せずそのまま維持する。
-// 「水門3Dシミュレーション」(/heigawa/)と「小本川流木捕捉工シミュレーション」(/unity/)は
-// 別々のUnity WebGLビルドで、別々の体験として扱う(過去に1つに混同されていた)。
-const experiences = [
-  {
-    icon: '📍',
-    title: '現地AR',
-    description: '宮古市の閉伊川水門で、実物の輪郭に水門モデルを重ねて観察します。',
-    status: 'active' as const,
-    href: withBase('/ar/onsite/'),
-  },
-  {
-    icon: '🧩',
-    title: '平面AR',
-    description: 'テーブルや床などの平面を検出し、縮小した水門モデルを置いて、まわりから眺められます。',
-    status: 'active' as const,
-    href: withBase('/ar/place'),
-    image: withBase('/images/menu/place-ar.jpg'),
-  },
-  {
-    icon: '🌊',
-    title: '水門3Dシミュレーション',
-    description: '閉伊川水門を実際の地形・まち並みとともにUnityで再現。警報発生時に水門が自動で閉まり、まちへの浸水がどう変わるかを3Dで確かめられます。',
-    status: 'active' as const,
-    href: withBase('/heigawa/'),
-    image: withBase('/images/menu/heigawa-unity.jpg'),
-  },
-  {
-    icon: '🪵',
-    title: '小本川流木捕捉工シミュレーション',
-    description: '流木を受け止める捕捉工を、小本川に見立てた川に配置して、水位や流木の変化を確かめられます。',
-    status: 'active' as const,
-    href: withBase('/unity/'),
-    image: withBase('/images/menu/driftwood-unity.jpg'),
-  },
-  {
-    icon: '🏠',
-    title: '点群3D空間(Matterport)',
-    description: '現地の点群スキャンを、埋め込みビューでそのまま歩き回れます。',
-    status: 'active' as const,
-    href: withBase('/matterport/'),
-    image: withBase('/images/menu/matterport.jpg'),
-  },
-  {
-    icon: '🎥',
-    title: '360度動画',
-    description: '現地で撮影した360度映像を見られます。',
-    status: 'soon' as const,
-  },
-];
+// 体験メニューの内容は src/lib/content/experiences.ts で /content/ ページと共有する。
+// ここでは withBase を適用するだけ。開発者向けの比較ページ・検証用地点・デバッグUIは
+// 公開版に出さない(docs/ar-spec.md §6)。
+const experiences = rawExperiences.map((item) => ({
+  ...item,
+  href: item.href ? withBase(item.href) : undefined,
+  image: item.image ? withBase(item.image) : undefined,
+}));
 
 // マーケー(横流れ)表示用に2セット連続で並べる。後半セットは aria-hidden でスクリーンリーダー・
 // キーボードフォーカスから隠し、シームレスループ用の見た目だけの複製として扱う。
@@ -68,30 +27,15 @@ const steps = [
 ---
 
 <BaseLayout title="閉伊川水門プロジェクト">
-  <header class="site-header">
-    <span class="site-brand">
-      <svg class="site-mark" viewBox="0 0 24 24" aria-hidden="true">
-        <clipPath id="site-mark-clip">
-          <circle cx="12" cy="12" r="12" />
-        </clipPath>
-        <g clip-path="url(#site-mark-clip)">
-          <rect width="24" height="24" fill="var(--water-soft)" />
-          <path d="M-2 15 L6 6 L11 12 L15 5 L26 15 L26 26 L-2 26 Z" fill="var(--accent2)" />
-          <path
-            d="M-2 20 C5 15 9 23 15 18 C19 15 21 20 26 17 L26 26 L-2 26 Z"
-            fill="var(--water)"
-          />
-        </g>
-      </svg>
-      <span class="site-title">閉伊川水門プロジェクト</span>
-    </span>
-    <nav class="site-nav">
-      <a href="#menu">体験メニュー</a>
-      <a href="#map">地図</a>
-      <a href="#usage">使い方</a>
-      <span class="nav-indicator" aria-hidden="true"></span>
-    </nav>
-  </header>
+  <SiteHeader
+    anchors={true}
+    navLinks={[
+      { href: '#menu', label: '体験メニュー' },
+      { href: '#map', label: '地図' },
+      { href: '#usage', label: '使い方' },
+      { href: withBase('/content/'), label: 'コンテンツ一覧' },
+    ]}
+  />
 
   <main class="wrap">
     <section class="hero">
@@ -116,7 +60,9 @@ const steps = [
 
     <section id="menu" class="menu-section">
       <h2>体験メニュー</h2>
-      <p class="section-note">ドラッグ・スクロールで他のメニューをすぐに見られます。</p>
+      <p class="section-note">
+        ドラッグ・スクロールで他のメニューをすぐに見られます。<a href={withBase('/content/')}>すべてのコンテンツを一覧で見る →</a>
+      </p>
       <div class="menu-flow">
         <div class="menu-track">
           {
@@ -130,7 +76,7 @@ const steps = [
                   tabindex={dup ? -1 : undefined}
                   style={item.image ? `--card-image: url(${item.image})` : undefined}
                 >
-                  {!item.image && <div class="menu-icon">{item.icon}</div>}
+                  {!item.image && item.icon && <MenuIconChip kind={item.icon} />}
                   <div class="menu-card-text">
                     <h3>{item.title}</h3>
                     <p>{item.description}</p>
@@ -139,7 +85,7 @@ const steps = [
                 </a>
               ) : (
                 <div class="menu-card soon" aria-hidden={dup ? 'true' : undefined}>
-                  <div class="menu-icon">{item.icon}</div>
+                  {item.icon && <MenuIconChip kind={item.icon} />}
                   <div class="menu-card-text">
                     <h3>{item.title}</h3>
                     <p>{item.description}</p>
@@ -177,11 +123,7 @@ const steps = [
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="site-footer-inner">
-      <a href="https://github.com/Haruto-Sa/ARv2" target="_blank" rel="noopener">GitHub</a>
-    </div>
-  </footer>
+  <SiteFooter />
 
   <script>
     import { loadLocationCatalog, loadLocationConfig } from '../lib/config/locationConfig';
@@ -278,43 +220,21 @@ const steps = [
 
     initLocationsMap();
 
-    // ヘッダーの背景をスクロール量に応じて濃くする(視認性のための機能的な変化)。
-    const header = document.querySelector('.site-header');
-    window.addEventListener(
-      'scroll',
-      () => {
-        header?.classList.toggle('scrolled', window.scrollY > 8);
-      },
-      { passive: true }
-    );
-
-    // ナビの現在地ハイライト: 表示中のセクションに対応するリンクへ .active を付け、
-    // 下線(.nav-indicator)をそのリンクの位置・幅へスライドさせる。
-    const navLinks = new Map<string, HTMLAnchorElement>();
-    document.querySelectorAll<HTMLAnchorElement>('.site-nav a[href^="#"]').forEach((a) => {
-      navLinks.set(a.getAttribute('href')!.slice(1), a);
-    });
-    const navIndicator = document.querySelector<HTMLElement>('.nav-indicator');
-    function moveNavIndicator(link: HTMLAnchorElement): void {
-      if (!navIndicator) return;
-      navIndicator.style.width = `${link.offsetWidth}px`;
-      navIndicator.style.transform = `translateX(${link.offsetLeft}px)`;
-      navIndicator.classList.add('visible');
-    }
-    const sectionObserver = new IntersectionObserver(
+    // 地図・使い方セクションも、初回スクロールで同様にフェードイン。
+    const revealObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          const link = navLinks.get(entry.target.id);
-          if (!link) continue;
-          link.classList.toggle('active', entry.isIntersecting);
-          if (entry.isIntersecting) moveNavIndicator(link);
+          if (entry.isIntersecting) {
+            entry.target.classList.add('visible');
+            revealObserver.unobserve(entry.target);
+          }
         }
       },
-      { rootMargin: '-30% 0px -60% 0px' }
+      { threshold: 0.12 }
     );
-    navLinks.forEach((_, id) => {
-      const el = document.getElementById(id);
-      if (el) sectionObserver.observe(el);
+    document.querySelectorAll('.reveal').forEach((el) => {
+      el.classList.add('pre-reveal');
+      revealObserver.observe(el);
     });
 
     // 体験メニュー(横流れ帯)全体を、初回表示時だけ軽くフェードイン+スライドさせる。
@@ -335,23 +255,6 @@ const steps = [
       menuFlow.classList.add('pre-reveal');
       flowObserver.observe(menuFlow);
     }
-
-    // 地図・使い方セクションも、初回スクロールで同様にフェードイン。
-    const revealObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('visible');
-            revealObserver.unobserve(entry.target);
-          }
-        }
-      },
-      { threshold: 0.12 }
-    );
-    document.querySelectorAll('.reveal').forEach((el) => {
-      el.classList.add('pre-reveal');
-      revealObserver.observe(el);
-    });
 
     // 体験メニューのオート横流れ。ネイティブの scrollLeft を直接動かすため、ユーザーの
     // ドラッグ/スクロール操作(同じ scrollLeft を操作する)といつでも共存できる。
@@ -480,7 +383,6 @@ const steps = [
     .reveal.pre-reveal,
     .menu-arrow,
     .btn-primary,
-    .site-header,
     .hero-icon,
     .menu-card.has-image,
     .menu-card.has-image::before {
@@ -489,9 +391,6 @@ const steps = [
       opacity: 1 !important;
       transform: none !important;
     }
-    .nav-indicator {
-      transition: none !important;
-    }
     .menu-flow {
       mask-image: none !important;
       -webkit-mask-image: none !important;
@@ -499,76 +398,6 @@ const steps = [
     .menu-card[aria-hidden='true'] {
       display: none;
     }
-  }
-
-  .site-header {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    max-width: 960px;
-    margin: 0 auto;
-    padding: 16px;
-    background: transparent;
-    border-bottom: 1px solid transparent;
-    transition: border-color 0.3s var(--ease-soft), background-color 0.3s var(--ease-soft);
-  }
-  .site-header.scrolled {
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(6px);
-    border-bottom-color: var(--border-soft);
-  }
-  .site-brand {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .site-mark {
-    width: 22px;
-    height: 22px;
-    flex: none;
-  }
-  .site-title {
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    color: var(--text);
-  }
-  .site-nav {
-    position: relative;
-    display: flex;
-    gap: 18px;
-  }
-  .site-nav a {
-    color: var(--text-soft);
-    text-decoration: none;
-    font-size: 13px;
-    transition: color 0.25s var(--ease-soft);
-  }
-  .site-nav a:hover {
-    color: var(--accent);
-  }
-  .site-nav a.active {
-    color: var(--accent);
-    font-weight: 700;
-  }
-  .nav-indicator {
-    position: absolute;
-    left: 0;
-    bottom: -6px;
-    width: 0;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--accent);
-    opacity: 0;
-    transition: transform 0.35s var(--ease-soft), width 0.35s var(--ease-soft), opacity 0.25s var(--ease-soft);
-  }
-  .nav-indicator.visible {
-    opacity: 1;
   }
 
   .wrap {
@@ -684,6 +513,14 @@ const steps = [
     color: var(--text-soft);
     line-height: 1.6;
   }
+  .section-note a {
+    color: var(--accent);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .section-note a:hover {
+    text-decoration: underline;
+  }
 
   .menu-flow {
     position: relative;
@@ -746,9 +583,6 @@ const steps = [
   a.menu-card:hover {
     box-shadow: 0 14px 28px -12px rgba(22, 50, 74, 0.22);
     transform: translateY(-3px);
-  }
-  .menu-icon {
-    font-size: 26px;
   }
   .menu-card.has-image {
     color: #fff;
@@ -873,26 +707,5 @@ const steps = [
     font-size: 13px;
     color: var(--text-soft);
     line-height: 1.6;
-  }
-
-  .site-footer {
-    margin-top: 48px;
-    padding: 24px 16px;
-    background: var(--bg-soft);
-    border-top: 1px solid var(--border-soft);
-  }
-  .site-footer-inner {
-    max-width: 960px;
-    margin: 0 auto;
-    font-size: 13px;
-  }
-  .site-footer a {
-    color: var(--text-soft);
-    text-decoration: none;
-    opacity: 0.85;
-    transition: opacity 0.25s var(--ease-soft);
-  }
-  .site-footer a:hover {
-    opacity: 1;
   }
 </style>

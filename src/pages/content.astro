@@ -1,0 +1,172 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import MenuIconChip from '../components/MenuIconChip.astro';
+import { withBase } from '../lib/paths';
+import { experiences as rawExperiences } from '../lib/content/experiences';
+
+// トップページの横流れメニューと同じ一覧(src/lib/content/experiences.ts)を、
+// 省略なしのカード一覧として並べるページ。公開中・準備中をまとめて確認できるようにする。
+const experiences = rawExperiences.map((item, i) => ({
+  ...item,
+  number: String(i + 1).padStart(2, '0'),
+  href: item.href ? withBase(item.href) : undefined,
+  image: item.image ? withBase(item.image) : undefined,
+}));
+---
+
+<BaseLayout title="コンテンツ一覧 | 閉伊川水門プロジェクト">
+  <SiteHeader anchors={false} navLinks={[{ href: withBase('/'), label: '← トップへ戻る' }]} />
+
+  <main class="wrap">
+    <section class="intro">
+      <h1>コンテンツ一覧</h1>
+      <p class="lead">
+        閉伊川水門プロジェクトで公開中・準備中のAR・3Dコンテンツをまとめて確認できます。
+        公開中のものは体験ページへ進めます。
+      </p>
+    </section>
+
+    <section class="grid">
+      {
+        experiences.map((item) => (
+          <article class={`card${item.status === 'soon' ? ' soon' : ''}`}>
+            <div class="card-media">
+              {item.image ? (
+                <img src={item.image} alt="" loading="lazy" />
+              ) : (
+                item.icon && <MenuIconChip kind={item.icon} />
+              )}
+            </div>
+            <div class="card-body">
+              <p class="eyebrow">
+                {item.number} / {item.category}
+              </p>
+              <h2>{item.title}</h2>
+              <p class="description">{item.description}</p>
+              {item.status === 'active' ? (
+                <a class="card-link" href={item.href}>
+                  体験する →
+                </a>
+              ) : (
+                <span class="badge">近日公開</span>
+              )}
+            </div>
+          </article>
+        ))
+      }
+    </section>
+  </main>
+
+  <SiteFooter />
+</BaseLayout>
+
+<style>
+  .wrap {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 0 16px 56px;
+  }
+  .intro {
+    padding: 40px 0 8px;
+  }
+  .intro h1 {
+    margin: 0 0 10px;
+    font-size: 26px;
+    color: var(--text);
+  }
+  .intro .lead {
+    margin: 0;
+    max-width: 44em;
+    color: var(--text-soft);
+    line-height: 1.8;
+    font-size: 14px;
+  }
+
+  .grid {
+    margin-top: 28px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 20px;
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: 0 6px 18px -10px rgba(22, 50, 74, 0.16);
+    overflow: hidden;
+    transition: box-shadow 0.3s var(--ease-soft), transform 0.3s var(--ease-soft);
+  }
+  .card:has(.card-link):hover {
+    box-shadow: 0 14px 28px -12px rgba(22, 50, 74, 0.22);
+    transform: translateY(-3px);
+  }
+  .card.soon {
+    opacity: 0.72;
+  }
+
+  .card-media {
+    aspect-ratio: 16 / 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-soft);
+    overflow: hidden;
+  }
+  .card-media img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 18px;
+  }
+  .eyebrow {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--accent);
+  }
+  .card h2 {
+    margin: 0;
+    font-size: 16px;
+    color: var(--text);
+  }
+  .card .description {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-soft);
+    line-height: 1.6;
+    flex: 1;
+  }
+  .card-link {
+    align-self: flex-start;
+    margin-top: 6px;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .card:has(.card-link):hover .card-link {
+    text-decoration: underline;
+  }
+  .badge {
+    align-self: flex-start;
+    margin-top: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent2) 18%, var(--surface));
+    color: color-mix(in srgb, var(--accent2) 70%, var(--text));
+    font-size: 11px;
+    font-weight: 700;
+  }
+</style>
