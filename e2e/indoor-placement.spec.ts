@@ -3,7 +3,7 @@ import type { Mesh, Scene, Camera, WebGLRenderer } from 'three';
 
 type Observation = { x: number; z: number; cameraX: number; cameraZ: number; screenX: number; screenY: number; depth: number; draws: number };
 declare global {
-  interface Window { indoorTestPose?: Observation; indoorTestAlpha: number }
+  interface Window { indoorTestPose?: Observation; indoorTestAlpha: number; indoorTestHoldSensor?: boolean }
 }
 
 test.use({
@@ -16,17 +16,22 @@ test.use({
 });
 
 for (const method of ['locar', 'arjs', 'deviceorientation']) {
-  for (const placement of (method === 'deviceorientation' ? ['indoor', 'campus', 'miyako'] : ['indoor', 'campus'])) {
+  const placements = ['indoor', 'campus'];
+  if (method !== 'arjs') placements.push('campus-building');
+  if (method === 'deviceorientation') placements.push('miyako');
+  for (const placement of placements) {
     test(`@webgl 固定地点で実GLBが描画され、回転と歩行で視点が変わる ${method} ${placement}`, async ({ page, context }) => {
       test.setTimeout(60000);
       const indoor = placement === 'indoor';
       const miyako = placement === 'miyako';
+      const campusBuilding = placement === 'campus-building';
       const latitude = indoor ? 35 : miyako ? 39.63925953 - 100 / 111319.49 : 39.80248362825951 - 25 / 111319.49;
       const longitude = indoor ? 139 : miyako ? 141.96414244 : 141.13550924026444;
       await context.setGeolocation({ latitude, longitude, accuracy: miyako ? 60 : 0.5 });
-      await page.addInitScript((initialHeading) => {
+      await page.addInitScript(({ initialHeading, meshName }) => {
         window.indoorTestAlpha = initialHeading;
         setInterval(() => {
+          if (window.indoorTestHoldSensor) return;
           for (const type of ['deviceorientationabsolute', 'deviceorientation']) {
             window.dispatchEvent(new DeviceOrientationEvent(type, { absolute: true, alpha: window.indoorTestAlpha, beta: 90, gamma: 0 }));
           }
@@ -41,7 +46,7 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
           let observed: Mesh | undefined;
           let draws = 0;
           renderer.render = (scene: Scene, camera: Camera) => {
-            const door = scene.getObjectByName('mon3') as Mesh | undefined;
+            const door = scene.getObjectByName(meshName) as Mesh | undefined;
             if (door?.isMesh && observed !== door) {
               observed = door;
               draws = 0;
@@ -57,12 +62,15 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
               screenX: pixel.x, screenY: pixel.y, depth: pixel.z, draws };
           };
         });
-      }, miyako ? 25 : 0);
+      }, { initialHeading: miyako ? 25 : 0, meshName: campusBuilding ? 'geometry_0' : 'mon3' });
       await page.route('https://tile.openstreetmap.org/**', route => route.abort());
       const base = process.env.DEPLOY_TARGET === 'gh-pages' ? '/ARv2' : '';
       if (miyako) {
         await page.goto(base + '/ar/onsite/?loc=lab-chiiki2&lat=35&lon=139&placement=indoor&debug=1');
         await expect(page.getByRole('heading', { name: '宮古市・閉伊川水門の現地AR' })).toBeVisible();
+      } else if (campusBuilding) {
+        await page.goto(base + '/lab/building/?site=campus&method=E-' + method);
+        await page.locator('#start').click();
       } else if (indoor) {
         await page.goto(base + '/lab/compare/');
         await page.getByRole('button', { name: 'この向きに検証地点を固定' }).click();
@@ -81,6 +89,11 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
           await expect(page.getByText(/距離: 100 m/)).toBeVisible({ timeout: 25000 });
         }
         await page.getByRole('button', { name: '位置合わせを開始' }).click();
+        if (campusBuilding) await page.evaluate(() => {
+          // The next relative sensor sample after confirmation represents a new heading.
+          window.indoorTestHoldSensor = true;
+          window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 90, gamma: 0 }));
+        });
         await page.locator('#align-touch-layer').tap();
         await expect(page.getByRole('button', { name: '合わせ直す' })).toBeVisible();
       }
@@ -90,7 +103,7 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
       expect(Math.abs(start.screenX)).toBeLessThan(1);
       expect(Math.abs(start.screenY)).toBeLessThan(1);
       expect(Math.abs(start.depth)).toBeLessThan(1);
-      await page.evaluate(() => { window.indoorTestAlpha = (window.indoorTestAlpha + 315) % 360; });
+      await page.evaluate(() => { window.indoorTestAlpha = (window.indoorTestAlpha + 315) % 360; window.indoorTestHoldSensor = false; });
       await expect.poll(async () => Math.abs((await pose())!.screenX - start.screenX)).toBeGreaterThan(0.5);
       await page.evaluate(() => { window.indoorTestAlpha = (window.indoorTestAlpha + 45) % 360; });
       await context.setGeolocation({ latitude, longitude: longitude + 3 / (111319.49 * Math.cos(latitude * Math.PI / 180)), accuracy: 0.5 });
@@ -106,6 +119,11 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
         expect(start.z).toBeCloseTo(-120.5, 0);
         await page.getByRole('link', { name: '体験メニュー' }).click();
         await expect(page).toHaveURL(/#menu$/);
+        return;
+      }
+      if (campusBuilding) {
+        await page.getByRole('link', { name: '実験に戻る' }).click();
+        await expect(page.locator('#baseline-outcome')).toBeVisible();
         return;
       }
       await page.getByRole('link', { name: '方式を選び直す' }).click();

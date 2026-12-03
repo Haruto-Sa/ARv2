@@ -104,6 +104,10 @@ export class RelativeOrientationControls {
     return true;
   }
 
+  get hasSample(): boolean {
+    return this.alphaDeg !== null;
+  }
+
   get yawOffsetDeg(): number {
     return this.worldYawOffsetDeg;
   }
