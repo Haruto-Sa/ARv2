@@ -1,0 +1,47 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { withBase } from '../../lib/paths';
+---
+<BaseLayout noindex title="閉伊川水門を3Dで見る">
+  <main>
+    <a class="back" href={withBase('/')}>← 体験メニュー</a>
+    <header><p class="eyebrow">水門のかたちを観察する</p><h1>閉伊川水門を3Dで見る</h1><p>視点を変えて、水門の構造と動きを確かめましょう。カメラ・位置情報は使いません。</p></header>
+    <section class="viewer" aria-label="水門の3D表示">
+      <canvas id="model-canvas" aria-label="水門モデル。ドラッグで回転、ピンチで拡大縮小できます。" tabindex="0"></canvas>
+      <div id="viewer-intro"><p>開始すると3Dモデルを読み込みます。</p><button id="load-model">3Dモデルを見る</button></div>
+      <p id="viewer-status" role="status" aria-live="polite"></p>
+    </section>
+    <div id="viewer-controls" aria-label="モデル操作" hidden>
+      <button id="turn-left" aria-label="左から見る">← 回転</button><button id="turn-right" aria-label="右から見る">回転 →</button>
+      <button id="zoom-in">拡大</button><button id="zoom-out">縮小</button><button id="reset-view">視点を戻す</button>
+      <div id="animation-controls" hidden><button id="gate-drill">閉門訓練を始める（音声付き）</button><button id="play-model" aria-pressed="false">動きを再生</button><label for="seek-model">動きの位置</label><input id="seek-model" type="range" min="0" max="100" step="0.1" value="0" /><span class="timeline-hint">はじめ ← → 終わり</span></div>
+    </div>
+    <section class="guide" aria-labelledby="structure-heading"><h2 id="structure-heading">船の通り道にもなる水門</h2><p>閉伊川水門には、柱と柱の間に4つの通り道（径間）があります。そのうち船が通る1か所は、上段と下段の2つの扉を使う構造です。モデルを回して、ほかの3か所との違いを探してみましょう。</p><p>水門の公称延長は164.4mです。このビューアでは画面に収まる大きさで表示しています。</p><p>出典：<a href="https://www.pref.iwate.jp/_res/projects/default_project/_page_/001/038/032/2102_kendonews.pdf#page=7">岩手県「美しい県土づくりNEWS」2021年2月号・7ページ（PDF）</a>、<a href="https://www.pref.iwate.jp/_res/projects/default_project/_page_/001/009/885/202511_haigawa.pdf#page=2">閉伊川災害復旧事業概要・2ページ（PDF）</a></p></section>
+    <section class="guide"><h2>見方のヒント</h2><p>ドラッグで回転、ホイールまたは2本指のピンチで拡大縮小できます。キーボードでは上の操作ボタンを使えます。</p><p>「動きを再生」が表示される場合は、モデルに収録された動きを観察できます。「動きの位置」を動かすと、その位置で停止します。実際の閉鎖時間や水理現象を再現するものではありません。</p><p>この画面は3Dモデルの閲覧用です。現実の風景への重ね合わせや寸法の計測は行いません。</p></section>
+  </main>
+</BaseLayout>
+<script>
+  const button = document.getElementById('load-model') as HTMLButtonElement;
+  const status = document.getElementById('viewer-status')!;
+  button.onclick = async () => {
+    button.disabled = true;
+    status.textContent = 'モデルを読み込んでいます…';
+    try {
+      const { startViewer } = await import('../../lib/model/publicViewer');
+      await startViewer();
+      document.getElementById('viewer-intro')!.hidden = true;
+      document.getElementById('viewer-controls')!.hidden = false;
+      status.textContent = 'モデルを表示しました。操作ボタンで視点を変えられます。';
+      document.getElementById('reset-view')!.focus();
+    } catch {
+      status.textContent = '3Dモデルを表示できませんでした。通信環境とWebGL対応ブラウザをご確認ください。';
+      button.textContent = 'もう一度読み込む';
+      button.disabled = false;
+      button.focus();
+    }
+  };
+</script>
+<style>
+  #animation-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;width:100%}#seek-model{flex:1;min-width:120px;height:44px;accent-color:#126c98}.timeline-hint{font-size:13px;color:var(--text)}input:focus-visible{outline:3px solid #126c98;outline-offset:3px}
+  main{max-width:1100px;margin:auto;padding:24px}header{max-width:760px;margin:32px 0 24px}h1{font-size:clamp(1.8rem,4vw,2.8rem);margin:8px 0}p{line-height:1.8}.eyebrow{color:var(--water);font-weight:700}.back{color:var(--text)}.viewer{position:relative;border-radius:20px;overflow:hidden;background:#e0e9ec;height:clamp(320px,58vh,620px)}canvas{display:block;width:100%;height:100%;touch-action:none}#viewer-intro{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;background:#e0e9ec}#viewer-intro[hidden],[hidden]{display:none!important}#viewer-status{position:absolute;bottom:0;left:0;right:0;margin:0;padding:10px 16px;background:#ffffffeb;font-size:14px;pointer-events:none}#viewer-controls{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}button{min-height:44px;padding:10px 18px;border:1px solid #667b88;border-radius:10px;background:white;color:var(--text);font:inherit;cursor:pointer}button:disabled{opacity:.6}button[aria-pressed=true]{background:var(--text);color:white}button:focus-visible,a:focus-visible,canvas:focus-visible{outline:3px solid #126c98;outline-offset:3px}.guide{max-width:760px;margin-top:32px}.guide h2{font-size:1.3rem}@media(max-width:600px){main{padding:16px}.viewer{border-radius:12px}}
+</style>

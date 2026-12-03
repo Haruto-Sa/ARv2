@@ -189,8 +189,8 @@ export function validateConfig(config: LocationConfig): string[] {
 }
 
 /** 設定ファイルを読み込み、正規化済みオブジェクトを返す。 */
-export async function loadLocationConfig(url: string): Promise<{ config: LocationConfig; issues: string[] }> {
-  const res = await fetch(url, { cache: 'no-store' });
+export async function loadLocationConfig(url: string, signal?: AbortSignal): Promise<{ config: LocationConfig; issues: string[] }> {
+  const res = await fetch(url, { cache: 'no-store', signal });
   if (!res.ok) {
     throw new Error(`設定ファイルの読み込みに失敗しました (${res.status}): ${url}`);
   }

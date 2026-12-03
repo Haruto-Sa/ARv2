@@ -108,8 +108,19 @@ test.describe('室内の光学測定', () => {
         Object.getPrototypeOf(navigator.mediaDevices).getUserMedia = async () => {
           const c = document.createElement('canvas'); c.width = 320; c.height = 240;
           const ctx = c.getContext('2d')!;
-          setInterval(() => ctx.fillRect(0,0,20,20), 50);
+          // The second video element needs fresh frames even after the first one started.
+          let light = false;
+          const draw = () => {
+            ctx.fillStyle = light ? '#ddd' : '#222';
+            ctx.fillRect(0, 0, c.width, c.height);
+            light = !light;
+          };
+          draw();
           const stream = c.captureStream(10);
+          const timer = setInterval(() => {
+            if (stream.getVideoTracks()[0].readyState === 'ended') clearInterval(timer);
+            else draw();
+          }, 50);
           Object.assign(window, {exerciseTrack:stream.getVideoTracks()[0]});
           return stream;
         };
@@ -119,6 +130,11 @@ test.describe('室内の光学測定', () => {
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.getByLabel('紙の横幅').fill('30'); await page.getByLabel('レンズから紙まで').fill('100');
       await page.getByRole('button',{name:'紙の両端で画角を測る'}).click();
+      await expect(page.locator('video')).toHaveCount(1);
+      await expect.poll(() => page.locator('#lens-live').evaluate(el => {
+        const stream = (el as HTMLVideoElement).srcObject as MediaStream;
+        return stream.getVideoTracks()[0] === (window as Window & {exerciseTrack?:MediaStreamTrack}).exerciseTrack;
+      })).toBe(true);
       await page.getByRole('button',{name:'この向きで撮る'}).click();
       const photo = page.locator('#lens-photo canvas'), rect = (await photo.boundingBox())!;
       for (const x of [.22,.78]) await photo.click({position:{x:rect.width*x,y:rect.height*.5}});

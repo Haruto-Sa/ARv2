@@ -108,11 +108,12 @@ for (const method of ['locar', 'arjs', 'deviceorientation']) {
         await expect(page.getByRole('button', { name: '合わせ直す' })).toBeVisible();
       }
       const pose = () => page.evaluate(() => window.indoorTestPose);
-      await expect.poll(async () => (await pose())?.draws ?? 0, { timeout: 25000 }).toBeGreaterThan(1);
+      // Location and orientation may settle after the first mesh draw.
+      await expect.poll(async () => {
+        const p = await pose();
+        return p && p.draws > 1 ? Math.max(Math.abs(p.screenX), Math.abs(p.screenY), Math.abs(p.depth)) : Infinity;
+      }, { timeout: 25_000 }).toBeLessThan(1);
       const start = (await pose())!;
-      expect(Math.abs(start.screenX)).toBeLessThan(1);
-      expect(Math.abs(start.screenY)).toBeLessThan(1);
-      expect(Math.abs(start.depth)).toBeLessThan(1);
       await page.evaluate(() => { window.indoorTestAlpha = (window.indoorTestAlpha + 315) % 360; window.indoorTestHoldSensor = false; });
       await expect.poll(async () => Math.abs((await pose())!.screenX - start.screenX)).toBeGreaterThan(0.5);
       await page.evaluate(() => { window.indoorTestAlpha = (window.indoorTestAlpha + 45) % 360; });
